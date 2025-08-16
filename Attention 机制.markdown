@@ -60,7 +60,7 @@ $$
 - 阶段三：根据权重系数对 Value 值进行加权求和，得到 Attention Value（此时的V是具有一些注意力信息的，更重要的信息更关注，不重要的信息被忽视了）
 
 $$
-Attention(Query,Score) = \sum_{i=i}^{L_x}a_i·Value_i
+Attention(Query,Score) = \sum_{i=1}^{L_x}a_i·Value_i
 $$
 
 阶段整合公式：
