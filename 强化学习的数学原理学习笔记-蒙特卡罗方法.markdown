@@ -1,0 +1,268 @@
+# 强化学习的数学原理学习笔记-蒙特卡罗方法
+
+本文系统阐述了强化学习中**蒙特卡罗（Monte Carlo, MC）方法**的原理与算法。其核心思想在于，当环境模型未知时，通过**与环境的实际交互采样**完整回合数据，并利用**大数定律**，用经验回报的样本均值来估计状态或动作价值函数，从而替代依赖模型的动态规划方法。文章详细介绍了MC方法的演进过程：从最基本的**MC Basic**算法，到通过拆分回合更高效利用数据的**MC Exploring Starts**算法，再到采用**ε-Greedy策略**以平衡**探索与利用**这一核心权衡、无需强假设的实用算法。
+
+## 引言
+
+在前面的学习中，我们主要接触到的是基于系统模型来求解最优策略的算法。这类方法**要求我们能够明确知道环境的状态转移概率和奖励函数**。然而，在实际问题中，环境模型往往是未知的。如果没有模型，就必须依赖与环境的交互数据；如果没有交互数据，就必须依赖模型；而当模型和交互数据都不可得时，学习最优策略便失去了基础。
+
+在模型不可得但能够通过交互获取数据的情况下，**蒙特卡罗（Monte Carlo）方法**为我们提供了一条有效的解决思路。它通过在环境中采样完整的轨迹，利用经验回报的平均值来估计状态值或动作值，从而逐步改进策略。与动态规划不同，蒙特卡罗方法不需要明确的转移概率和奖励函数，而是**完全依赖实际的经验数据**进行学习，因此特别适合于模型未知的场景。
+
+### 期望值估计
+
+状态值和动作值的定义本质上都是**期望值**，因此对它们的估计实际上就是一个期望值估计问题。考虑一个随机变量 $X$ ，它可以在一个有限的实数集合 $\mathcal{X}$ 中取值。我们的目标是计算 $X$ 的期望值 $\mathbb{E}[X]$。
+
+在**基于模型**的方法中，我们通常假设已经知道随机变量 $X$ 的分布律 $p(x)$，因此可以直接通过加权求和来得到其期望值：
+$$
+\mathbb{E}[X] = \sum_{x \in \mathcal{X}} p(x)x
+$$
+但在很多实际问题中，$p(x)$ 并不可知，也就无法直接利用这个公式来计算期望值。这时，我们只能依赖从环境中采样得到的数据。具体来说，如果能够独立采样得到 $X$ 的一组观测值 ${x_1, x_2, \dots, x_n}$，那么就可以使用样本均值来近似期望：
+$$
+\mathbb{E}[X] \approx \bar{x} = \frac{1}{n}\sum_{j=1}^{n} x_j
+$$
+随着采样次数 $N$ 的增加，根据**大数定律**，这个样本平均值会逐渐收敛于真实的期望值。这正是蒙特卡罗方法的核心思想：**利用数据而非模型，通过采样来进行期望值的估计**。
+
+### 策略迭代算法转换为无需模型
+
+在策略迭代算法的每次迭代中有两个步骤。第一个步骤是 **策略评估**，旨在通过求解贝尔曼方程 $v_{{\pi}_k} = r_{{\pi}_k} + \gamma P_{{\pi}_k} v_{{\pi}_k}$ 以得到 $v_{{\pi}_k}$ 。第二个步骤是 **策略改进**，旨在通过贪婪策略 $\pi_{k+1} = \arg\max_{\pi}(r_\pi + \gamma P_{\pi}v_{{\pi}_k})$ 以得到一个更好的策略。 
+
+策略改进步骤的元素展开形式如下
+$$
+\begin{aligned}
+\pi_{k+1}(s) &= \arg\max_{\pi}\sum_{a}\pi(a \mid s) \left[\sum_{r}p(r \mid s,a)r + \gamma \sum_{s'}p(s' \mid s,a)v_{{\pi}_k}(s') \right] \\
+&= \arg\max_{\pi}\sum_{a}\pi(a \mid s) q_{{\pi}_k}(s,a) \quad s \in \mathcal{S}
+\end{aligned}
+$$
+可见，策略评估的核心在于计算状态值并进一步得到动作值，而策略改进则是选择动作值最大的动作作为新策略，因此 **动作值函数 $q_{\pi_k}(s,a)$ 是策略迭代的核心**。
+
+在基于模型的方法，我们通常先求解贝尔曼方程得到状态值 $v_{\pi_k}$，然后利用下式计算动作值：
+$$
+q_{{\pi}_k}(s,a) = \sum_{r}p(r \mid s,a)r + \gamma \sum_{s'}p(s' \mid s,a)v_{{\pi}_k}(s')
+$$
+这种方法需要知道模型 $\{p(r \mid s,a),p(s' \mid s,a) \}$ 。然而在**未知系统模型**时，我们可以回到动作值函数的原始定义：
+$$
+\begin{aligned}
+q_{{\pi}_k}(s,a) &= \mathbb{E}[G_t \mid S_t = s, A_t = a] \\
+&= \mathbb{E}[R_{t+1} + \gamma R_{t+2} + \gamma ^2 R_{t+3} + \cdots \mid S_{t} = s, A_t = a] 
+\end{aligned}
+$$
+在这种情况下，可以采用**蒙特卡罗方法**来用数据估计 $q_{\pi_k}(s,a)$。具体而言，从 $(s,a)$ 出发，智能体按照当前策略 $\pi_k$ 运行，采样得到 $n$ 个回合，记第 $i$ 个回合的回报为 $g_{\pi_k}^{(i)}(s,a)$。那么，这些回报的平均值即可用来近似动作值：
+$$
+q_{{\pi}_k}(s,a) = \mathbb{E}[G_t \mid S_t = s, A_t = a] = \frac{1}{n} \sum_{i=1}^{n}g_{{\pi}_k}^{(i)}(s,a)
+$$
+根据**大数定律**，当样本数量 $n$ 足够大时，上述近似会逐渐收敛于真实的动作值函数。
+
+## MC Basic
+
+从初始策略 $\pi_0$ 开始，该算法在第 $k$ 次迭代 $(k = 0,1,2,\dots)$ 中有两个步骤。
+
+步骤1：策略评估。这一步用于估算所有 $(s,a)$ 的 $q_{{\pi}_k}(s,a)$ 。具体来说，对于每个 $(s,a)$ ，收集足够多的回合进而求其回报的平均值（记作$q(s,a)$ ）来近似 $q_{{\pi}_k}(s,a)$ .
+
+步骤2：策略改进。这一步通过 $\pi_{k+1}(s) = \arg\max_{\pi}\sum_{a}\pi(a \mid s)q_{k}(s,a)$ 来得到所有 $s \in \mathcal{S}$ 的新策略，即 $\pi_{k+1} (a_k^* \mid s) = 1$ ，其中 $a_k^* = \arg\max_{a}q_k(s,a)$ 。
+
+**伪代码**
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20250825202622269.png" alt="image-20250825202622269" style="zoom:50%;" />
+
+由于策略迭代是收敛的，因此在给定足够样本的情况下，MC Basic算法是可以确保收敛的。也就是说，对于每一个 $(s,a)$ ，假设从 $(s,a)$ 开始有足够多的回合，那么这些回合的回报的平均值可以准确地近似 $(s,a)$ 的动作价值。
+
+**缺点**
+
+MC Basic 算法虽然简单直观，并且在理论上能够收敛到最优策略，但也存在一些明显的缺点。首先，它必须等整个回合结束后才能更新动作值，这导致学习效率低、收敛速度慢；其次，由于依赖**回合回报的样本均值**来估计期望，**估计值的**方差较大；此外，如果策略本身不探索某些动作，对应的 $(s,a)$ 就无法得到足够的样本，使得这些动作值无法准确估计。
+
+## MC Exploring Starts
+
+### 更高效地利用样本
+
+假设我们执行策略 $\pi$ 获得了一系列样本
+$$
+s_1 \xrightarrow{a_2} s_2 \xrightarrow{a_4} s_1 \xrightarrow{a_2} s_2 \xrightarrow{a_3} s_5 \xrightarrow{a_1} \cdots
+$$
+上式中 $s$ 和 $a$ 的下标指的是动作和状态的索引。如果一个状态-动作配对在一个回合中出现了一次，那么我们称该状态-动作被访问一次。
+
+我们可以将一个回合分解成多个子回合：
+$$
+\begin{aligned}
+s_1 \xrightarrow{a_2} s_2 \xrightarrow{a_4} s_1 \xrightarrow{a_2} s_2 \xrightarrow{a_3} s_5 \xrightarrow{a_1} &\cdots [原始回合]\\
+s_2 \xrightarrow{a_4} s_1 \xrightarrow{a_2} s_2 \xrightarrow{a_3} s_5 \xrightarrow{a_1} &\cdots [从(s_2,a_4)开始的子回合] \\
+s_1 \xrightarrow{a_2} s_2 \xrightarrow{a_3} s_5 \xrightarrow{a_1} &\cdots [从(s_1,a_2)开始的子回合] \\
+s_2 \xrightarrow{a_3} s_5 \xrightarrow{a_1} &\cdots [从(s_2,a_3)开始的子回合] \\
+s_5 \xrightarrow{a_1} &\cdots [从(s_5,a_1)开始的子回合] \\
+\end{aligned}
+$$
+如上式所示，一个长的回合可以被看成很多个不同状态-动作出发的子回合，因此可以估计多个不同的状态-动作的价值。并且在一个回合中，一个状态-动作可能会被多次访问，如果我们只考虑第一次访问，这种方法被称为**首次访问（first visit）**，如果我们考虑每一次访问，则这种方法被称为**每次访问（every visit）**。
+
+### 更高效地更新策略
+
+两种更新策略的方法，其中第一种就是 MC Basic 采用的。
+
+第一种方法：在策略评价步骤中，收集从某一个状态-动作开始的所有回合，然后使用所有回合的平均回报来近似动作值，进而再更新策略。
+
+第二种方法：在策略评价步骤中，收集从某一个状态-动作开始的单个回合，然后使用这个单个回合的回报来近似动作值，进而再立即更新策略。
+
+### 算法描述
+
+**MC Exploring Starts** 算法利用了回合中的每次访问，同时引入了一种提高效率的技巧：在计算从某个状态-动作 $(s,a)$ 开始获得的回报时，采用 **回溯（backward）** 的方式，即从回合末端的状态-动作开始，逐步推回到最初的状态-动作，以便高效计算所有相关回报。
+
+算法的核心条件是：**对于每一个状态-动作，都必须有足够多的回合从它出发（Exploring Starts）**。只有保证每个 $(s,a)$ 都能被充分采样，才能准确估计其动作价值，从而逐步改进策略并最终收敛到最优策略。这在实际中很难满足，尤其是状态空间很大时。Exploring Starts 更像是一种理论假设，用于保证算法的收敛性。这也正是促使像 $\epsilon$-Greedy 这样的软策略发展的重要原因。
+
+**伪代码**
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20250825205836241.png" alt="image-20250825205836241" style="zoom:37%;" />
+
+## MC $\epsilon$-Greedy算法
+
+软策略（soft policy）是一类策略，它不是完全确定的（deterministic），而是**概率性的（stochastic）**，即在某个状态下，智能体选择每个动作都有一定概率，而不是固定选择最优动作。
+
+一种常见的软策略是 $\epsilon$-Greedy 策略。具体来说，假设 $\epsilon \in [0,1]$ ，相应的$\epsilon$-Greedy策略具有一下形式：
+$$
+\pi(a \mid s) = 
+\begin{cases}
+1 - \frac{\epsilon}{|\mathcal{A}(s)|}(|\mathcal{A}(s)| - 1), \quad 对于最大价值动作 \\
+\\
+\frac{\epsilon}{|\mathcal{A}(s)|}, \quad 对于其他|\mathcal{A}(s)|-1个动作
+\end{cases}
+$$
+其中 $|\mathcal{A}(s)|$ 表示与 $s$ 相关联的动作数量。在上式中，选择最大价值动作的概率始终大于等于选择其他动作的概率，这是因为
+$$
+1 - \frac{\epsilon}{|\mathcal{A}(s)|}(|\mathcal{A}(s)| - 1) = 1 - \epsilon + \frac{\epsilon}{|\mathcal{A}(s)|} \geq \frac{\epsilon}{|\mathcal{A}(s)|}
+$$
+对于任意 $\epsilon \in [0,1]$ 都成立。
+
+
+
+### 算法描述
+
+在 MC Exploring Starts 算法中，策略改进的步骤是选择如下的 Greedy 策略
+$$
+\pi_{k+1}(s) = \arg\max_{\pi \in \Pi}\sum_{a}\pi(a \mid s) q_{{\pi}_k}(s,a), \quad s \in \mathcal{S}
+$$
+其中 $\Pi$ 表示所有可能策略的集合。我们知道其最优解是一个贪婪策略
+$$
+\pi_{k+1}(a \mid s) = 
+\begin{cases}
+1, \quad a = a_k^*(s) \\
+0, \quad a \neq a_k^*(s) 
+\end{cases} \tag{2}
+$$
+其中 $a_k^* = \arg\max_aq_{{\pi}_k}(s,a)$ .
+
+现在，策略改进步骤需要改成
+
+$$
+\pi_{k+1}(s) = \arg \max_{\pi \in \Pi_e} \sum_a \pi(a \mid s) q_{\pi_k}(s,a)
+$$
+
+其中 $\Pi_e$ 表示所有 $\epsilon$-Greedy 策略的集合，这里 $\epsilon$ 值是给定的。通过这种方式，我们强制把策略限制为 $\epsilon$-Greedy。上面方程的解不难得到：
+
+$$
+\pi_{k+1}(a \mid s) =
+\begin{cases}
+1 - \frac{|\mathcal{A}(s)|-1}{|\mathcal{A}(s)|}\epsilon, & a = a_k^* \\
+\frac{1}{|\mathcal{A}(s)|}\epsilon, & a \neq a_k^*
+\end{cases}
+$$
+
+其中 $a_k^* = \arg \max_a q_{\pi_k}(s,a)$。
+
+**伪代码**
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20250825212322502.png" alt="image-20250825212322502" style="zoom:37%;" />
+
+## 探索与利用
+
+在强化学习中，**探索（exploration）**和**利用（exploitation）**构成了一个核心的权衡关系。
+
+**探索**：尝试不同的动作，以便获得更多环境信息，更全面地评估各个动作的价值，避免错过潜在的高价值动作。
+
+**利用**：根据当前的价值评估，尽可能选择看似最优的动作，从而最大化当下的收益。
+
+从本质上看，探索帮助我们**改进价值估计**，而利用帮助我们**发挥已有估计的作用**。
+
+如果策略过于偏向探索，就难以充分利用现有的价值评估，离最优策略较远；如果策略过于偏向利用，则容易陷入局部最优，无法全面发现更优的动作。因此，强化学习的关键就在于**在探索与利用之间取得平衡**：既要保证足够的探索性来改进价值估计，又要逐步增加利用性以收敛到最优策略。
+
+下面结合$\epsilon$-Greedy 策略来更好地理解上述含义。
+
+前文介绍了$\epsilon$-Greedy 策略的形式如下所示
+$$
+\pi(a \mid s) = 
+\begin{cases}
+(1-\epsilon) + \frac{\epsilon}{|\mathcal{A}(s)|}, \quad 对于最大价值动作 \\
+\\
+\frac{\epsilon}{|\mathcal{A}(s)|}, \quad 对于其他|\mathcal{A}(s)|-1个动作
+\end{cases}
+$$
+这个公式可以直观地理解为：在任何状态 $s$ 下，智能体以 $1-\epsilon$ 的概率执行**利用（exploitation）**，即选择当前认为最优的（贪婪）动作；同时以 $\epsilon$ 的概率执行**探索（exploration）**，即从所有动作中均匀随机地选择一个动作（包括可能再次选中最优动作）。
+
+在实际实现中，通常通过在 $[0,1]$ 区间生成均匀随机数 $x$ 来决策：
+
+- 若 $x \geq \epsilon$，则选择价值最大的动作（纯利用）
+- 若 $x < \epsilon$，则从所有动作中均匀随机选择一个（纯探索）
+
+这种决策机制导致每个动作的最终选择概率为：
+
+**最优动作**的总概率 = 利用时选中的概率 + 探索时随机选中的概率 = $(1-\epsilon) + \frac{\epsilon}{|\mathcal{A}(s)|}$
+
+**其他动作**的概率 = 仅在探索时随机选中的概率 = $\frac{\epsilon}{|\mathcal{A}(s)|}$
+
+在ϵ 的值决定了策略的探索性：
+
+- **当 ϵ = 0 时**，策略变为纯粹的贪婪策略（纯利用），不再进行任何探索。
+- **当 ϵ = 1 时**，策略变为完全随机策略（纯探索），完全放弃利用已有知识。
+- **通常，ϵ 会被设置为一个较小的值**（如 0.1），这意味着智能体大部分时间在利用当前最佳知识，但也会偶尔尝试其他选项。
+
+然而，固定值的 ϵ 存在一个问题：在智能体学习的初期，价值估计非常不准确，此时需要大量的探索来修正这些估计；而在学习后期，价值估计已经趋近于真实值，过多的探索反而会降低性能，此时应该更多地利用已知的最优策略。为了解决这个问题，一个常见的改进方法是使用 **ϵ-衰减（ϵ-decay）** 策略。即让 ϵ 随着时间（或训练步数）逐步减小：
+$$
+\epsilon_t = \max(\epsilon_{\min} , \epsilon_{\max} \cdot \gamma^t)
+$$
+或者
+$$
+\epsilon_t = \epsilon_{\min} + (\epsilon_{\max} - \epsilon_{\min}) \cdot e^{-\beta t}
+$$
+其中，$\epsilon_{\text{max}}$ 是初始探索率，$\epsilon_{\text{min}}$ 是最终探索率，$\gamma$ 和 $\beta$ 是衰减率。
+
+这样，智能体在训练初期具有较高的探索性，广泛收集信息；随着训练进行，探索性逐渐降低，策略慢慢收敛到一个贪婪的、希望是最优的策略上。尽管 ϵ-Greedy 策略（及其衰减变体）简单有效，但其探索方式略显盲目，因为**它以同等概率探索所有非最优动作，未能优先探索那些不确定性更高或潜力更大的动作。**这也催生了像上置信界（UCB）和汤普森采样（Thompson Sampling）等更高效的探索策略。
+
+## 相关定理
+
+### 大数定律
+
+大数定律（Law of Large Numbers）是概率论中的核心定理，它描述了在大量独立重复试验中，随机变量的样本均值会稳定地收敛于其理论期望值。
+
+设随机变量 $X$ 的期望为 $\mathbb{E}[X]$，方差为 $\text{Var}[X]$。我们对 $X$ 进行 $n$ 次独立同分布（i.i.d.）的采样，得到样本集合 ${x_1, x_2, \dots, x_n}$，并计算其样本均值：
+$$
+\bar{x}_n = \frac{1}{n}\sum_{i=1}^{x} x_i
+$$
+样本均值 $\bar{x}_n$ 本身也是一个随机变量，其具有以下性质：
+
+1. **无偏性（Unbiasedness）**：$\mathbb{E}[\bar{x}_n] = \mathbb{E}[X]$
+2. **方差衰减（Variance Diminishes）**：$\text{Var}[\bar{x}_n] = \frac{1}{n} \text{Var}[X]$
+
+**证明**
+
+**无偏性**：
+$$
+\mathbb{E}[\bar{x}_n] = \mathbb{E} \left[\frac{1}{n}\sum_{i=1}^{n}x_i \right] = \frac{1}{n}\sum_{i=1}^{n}\mathbb{E}[x_i] = \frac{1}{n} \sum_{i=1}^{n}\mathbb{E}[X] = \frac{1}{n} \cdot n \cdot \mathbb{E}[X] = \mathbb{E}[X]
+$$
+推导依据：期望的线性性质，以及样本与 $X$ 同分布（$\mathbb{E}[x_i] = \mathbb{E}[X]$）。
+
+**方差衰减**：
+$$
+\text{Var}[\bar{x}_n] = \text{Var}\left[\frac{1}{n}\sum_{i=1}^{n}x_i \right] = \frac{1}{n^2} \text{Var}\left[\sum_{i=1}^{n}x_i \right]
+$$
+由于样本是**独立**的，和的方差等于方差的和：
+$$
+\text{Var} \left[\sum_{i=1}^{n}x_{i} \right] = \sum_{i=1}^{n}\text{Var}\left[x_i \right] = \sum_{i=1}^{n} \text{Var}[X] = n \cdot \text{Var}[X]
+$$
+因此
+$$
+\text{Var}[\bar{x}_n] = \frac{1}{n^2} \text{Var}\left[\sum_{i=1}^{n}x_i \right] = \frac{1}{n^2} \cdot n \cdot \text{Var}\left[ X \right] = \frac{1}{n} \text{Var}[X]
+$$
+
+推导依据：方差的属性（$\text{Var}(aY) = a^2\text{Var}(Y)$），独立随机变量方差的可加性，以及样本与 $X$ 同分布（$\text{Var}[x_i] = \text{Var}[X]$）。
+
+由上述性质可知，样本均值 $\bar{x}_n$ 是理论期望 $\mathbb{E}[X]$ 的一个无偏估计量。更重要的是，其估计的方差 $\text{Var}[\bar{x}_n]$ 随着样本数量 $n$ 的增大而减小并趋于零。这意味着当 $n \to \infty$ 时，$\bar{x}_n$ 必然收敛到 $\mathbb{E}[X]$，这即是大数定律的核心内容。
+
+## References
+
+[强化学习的数学原理 Github 官网](https://github.com/MathFoundationRL/Book-Mathematical-Foundation-of-Reinforcement-Learning)

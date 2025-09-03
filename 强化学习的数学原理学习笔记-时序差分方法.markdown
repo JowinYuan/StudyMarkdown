@@ -1,0 +1,612 @@
+# 强化学习的数学原理学习笔记-时序差分方法
+
+## 引言
+
+时序差分（Temporal Difference, TD）方法是强化学习中的核心算法之一，它巧妙融合了蒙特卡洛的采样能力和动态规划的自举思想，使其既能从经验中学习，又不依赖于环境模型。本文系统介绍了TD方法的核心内容：从**状态值估计的基础TD算法**出发，逐步深入到**动作值估计的Sarsa系列算法**（包括Sarsa、Expected Sarsa和 n-Step Sarsa），以及用于直接估计最优策略的**Q-learning算法**。
+
+## 状态值估计：基础时序差分算法
+
+### 算法描述
+
+给定一个策略 $\pi$ ，我们的目标是估计所有 $s \in \mathcal{S}$ 的状态值 $v_{\pi}(s)$ 。假设我们有一些由 $\pi$ 生成的经验样本 $(s_0, r_1,s_1, \dots, s_t, r_{t+1}, s_{t+1}, \dots)$ ，其中 $t = 0,1,2,\dots$ 表示采样时刻。下面 TD 算法可以使用这些样本来估计状态值：
+$$
+v_{t+1}(s_t) = v_{t}(s_t) - \alpha_t(s_t) \big[v_t(s_t) - (r_{t+1} + \gamma v_t(s_{t+1})) \big] \tag{1}
+$$
+
+$$
+v_{t+1}(s) = v_t(s), \quad s \neq s_t \tag{2}
+$$
+
+其中 $v_t(s_t)$ 是在 $t$ 时刻对 $v_{\pi}(s_t)$ 的估计， $\alpha_t(s_t)$ 是在 $t$ 时刻对于状态 $s_t$ 的学习率（learning rate）。在 $t$ 时刻，只有当时正在访问的状态 $s_t$ 的估计值会被更新（如式(1)所示），而所有其他未被访问的状态的估计值保持不变（如式(2)所示）。
+
+### 时序差分算法推导
+
+首先，我们回顾状态值的定义：
+$$
+v_{\pi}(s) = \mathbb{E}[R_{t+1} + \gamma G_{t+1} \mid S_t = s], \quad s \in \mathcal{S} \tag{3}
+$$
+因为
+$$
+\mathbb{E}[G_{t+1} \mid S_t = s] = \sum_{a}\pi(a \mid s) \sum_{s'} p(s' \mid s,a) v_{\pi}(s') = \mathbb{E}[v_{\pi}(S_{t+1}) \mid S_t = s]
+$$
+式(3) 可以重写成
+$$
+v_{\pi}(s) = \mathbb{E}[R_{t+1} + \gamma v_{\pi}(S_{t+1}) \mid S_t = s], \quad s \in \mathcal{S} \tag{4}
+$$
+
+上式实际上是贝尔曼期望方程（Bellman expectation equation）。对于状态 $s_t$ ，定义函数
+$$
+g(v_{\pi}(s_t)) \doteq v_{\pi}(s_t) - \mathbb{E}[R_{t+1} + \gamma v_{\pi}(S_{t+1}) \mid S_t = s_t]
+$$
+这样式(3) 中的贝尔曼方程可以写成 
+$$
+g(v_{\pi}(s_t)) = 0
+$$
+我们的目标是求解上述方程来得到 $v_{\pi}(s_t)$ 。因为我们可以获取 $r_{t+1}$ 和 $s_{t+1}$ ，而它们是 $R_{t+1}$ 和 $S_{t+1}$ 的样本，所以对 $g(v_{\pi}(s_t))$ 含有噪声的观测是
+$$
+\begin{aligned}
+\tilde{g}(v_{\pi}(s_t)) &= v_{\pi}(s_t) - [r_{t+1} + \gamma v_{\pi}(s_{t+1})] \\ 
+&= \underbrace{\bigg(v_{\pi}(s_t) - \mathbb{E}[R_{t+1} + \gamma v_{\pi}(S_{t+1}) \mid S_t = s_t]\bigg)}_{g(v_{\pi}(s_t))} \\ &+ \underbrace{\bigg(\mathbb{E}[R_{t+1} + \gamma v_{\pi}(S_{t+1}) \mid S_t = s_t] - [r_{t+1} + \gamma v_{\pi}(s_{t+1}) ] \bigg)}_{\eta}
+\end{aligned}
+$$
+此时用来求解 $g(v_{\pi}(s_t)) = 0$ 的 RM 算法是
+$$
+\begin{aligned}
+v_{t+1}(s_t) &= v_t(s_t) - \alpha_t(s_t)\tilde{g}(v_{t}(s_t)) \\
+&= v_t(s_t) - \alpha_t(s_t)\bigg(v_t(s_t) - [r_{t+1} + \gamma v_{\pi}(s_{t+1})] \bigg)
+\end{aligned} \tag{5}
+$$
+其中 $v_t(s_t)$ 是在时刻 $t$ 对 $v_{\pi}(s_t)$ 的估计，而 $\alpha_t(s_t)$ 是学习率。
+
+式(1) 与 式(5) 的区别在于，式(5)的右手边包含 $v_{\pi}(s_{t+1})$ 而式(1) 包含 $v_t(s_{t+1})$ ，这是因为式(5) 是在假设其他状态的状态值已知的情况下来估计 $s_t$ 的状态值，如果我们也想同时估计其他所有状态的状态值，则右手边的 $v_{\pi}(s_{t+1})$ 应该被替换成 $v_{t}(s_{t+1})$ 。
+
+### 性质分析
+
+TD 算法只能估计某一给定策略的状态值，而不能直接用于寻找最优策略。其表达式如下
+$$
+\underbrace{v_{t+1}(s_t)}_{新的估计值} = \underbrace{v_t(s_t)}_{当前估计值} - \alpha_t(s_t) \overbrace{[v_t(s_t) - \underbrace{(r_{t+1} + \gamma v_t(s_{t+1})}_{TD 目标})]}^{TD 误差} \tag{6}
+$$
+其中
+$$
+r_{t+1} + \gamma v_{t}(s_{t+1}) \doteq \bar{v}_t
+$$
+被称为 TD 目标（TD target），而
+$$
+v_t(s_t) - (r_{t+1} + \gamma v_t(s_{t+1})) = v_t(s_t) - \bar{v}_t \doteq \delta_t
+$$
+被称为 TD 误差（TD error）。显然，**新的估计值 $v_{t+1}(s_{t})$ 是当前估计值 $v_t(s_t)$ 和 TD 误差 $\delta_t$ 的组合。** 
+
+***为什么 $\bar{v}_t$ 被称为 TD 目标？***
+
+这是因为该算法在数学上就是让 $v(s_t)$ 更加接近 $\bar{v}_t$ ，即 $\bar{v}_t$ 是 $v(s_t)$ 的目标值。我们在式(6) 两边同时减去 $\bar{v}_t$ 可得
+$$
+\begin{aligned}
+v_{t+1}(s_t) - \bar{v}_t &= [v_t(s_t) - \bar{v}_t] - \alpha_t(s_t)[v_t(s_t) - \bar{v}_t] \\
+&= [1 - \alpha_t(s_t)]\big[v_t(s_t) - \bar{v}_t \big] 
+\end{aligned}
+$$
+上式两边取绝对值后可得
+$$
+|v_{t+1}(s_t) - \bar{v}_t| = |1 - \alpha_t(s_t)||v_t(s_t) - \bar{v}_t|
+$$
+如果 $\alpha_t(s_t)$ 是一个足够小的正数，则有 $0 < 1-\alpha_t(s_t) < 1$ 。因此，由上式可以推出
+$$
+|v_{t+1}(s_t) - \bar{v}_t| < |v_t(s_t) - \bar{v}_t|
+$$
+ 这个不等式说明了新的值 $v_{t+1}(s_t)$ 比旧的值 $v_t(s_t)$ 更接近 $\bar{v}_t$ 。
+
+***如何理解 TD 误差？***
+
+TD 误差被称为 “TD” 的原因是 $\delta_t = v_t(s_t) - (r_{t+1} + \gamma v_t(s_{t+1}))$ 反映了时刻 $t$ 和 $t+1$ 之间的差异，被称为 “误差” 的原因是它不仅反映了两个时刻之间的差异，更重要的是反映了估计值 $v_t$ 与真实状态值 $v_{\pi}$ 之间的差异。如果估计值是准确的，那么 TD 误差在期望意义上应该等于 0。为了理解这一点，当 $v_t = v_\pi$ 时，TD 误差的期望值为
+$$
+\begin{aligned}
+\mathbb{E}[\delta_t \mid S_t = s_t] &= \mathbb{E}[v_\pi(S_t) - (R_{t+1} + \gamma v_\pi(S_{t+1})) \mid S_t = s_t] \\
+&= v_\pi(s_t) - \mathbb{E}[R_{t+1} + \gamma v_\pi(S_{t+1}) \mid S_t = s_t] \\
+&= 0 \quad (由于式(4))
+\end{aligned}
+$$
+从另一个角度来说， TD 误差可以被理解为新息（innovation），即代表从经验样本 $(s_t, r_{t+1}, s_{t+1})$ 中得到的新的信息，这个新的信息可以用来纠正当前的估计值，从而使其更准确。
+
+**TD 算法和 MC 算法对比**
+
+| 特性         | TD 方法                                                      | MC 方法                                                      |
+| ------------ | ------------------------------------------------------------ | ------------------------------------------------------------ |
+| **更新方式** | 增量式：可以在得到一个经验样本后立即更新估计值。             | 非增量式：必须等到一个回合（episode）结束之后，才能用所有经验样本来更新估计值。 |
+| **任务类型** | 持续任务：可以处理回合制（episodic）和持续性（continuing）的任务。 | 回合制任务：只能处理回合制任务，这些任务会在有限步后结束。   |
+| **自举特性** | 自举：状态值/动作值的更新依赖于其先前估计值，需要初始值。    | 非自举：可以直接估计状态值/动作值，无需初始值。              |
+| **估计方差** | 低方差：涉及的随机变量较少。例如，估计 $q_{\pi}(s_t, a_t)$ 只需要 $R_{t+1}$、$S_{t+1}$、$A_{t+1}$ 三个随机变量的样本。 | 高方差：涉及许多随机变量。例如，估计 $q_{\pi}(s_t, a_t)$ 需要 $R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \ldots$ 的样本。假设每个回合的步数为 $L$，并且每个状态的动作数等于 $|\mathcal{A}|$，那么一个随机性的软策略可能有 $|\mathcal{A}|^L$ 种可能的轨迹。如果只用少数几个回合来估计，方差会很高。 |
+
+### 收敛性证明
+
+定理1 （TD 算法的收敛性） 给定一个策略 $\pi$ ，基于式(1) 中的 TD 算法，如果对所有 $s \in \mathcal{S}$ 都有 $\sum_{t}\alpha_t(s) = \infty$ 和 $\sum_{t} \alpha_t^2(s) < \infty$ ，则 $v_t(s)$ 随着 $t \rightarrow \infty $ 几乎必然收敛到 $v_{\pi}(s)$ 。
+
+**注意**：条件$\sum_{t}\alpha_t(s) = \infty$ 和 $\sum_{t} \alpha_t^2(s) < \infty$ 应该对所有 $s \in \mathcal{S}$ 都成立。值得注意的是，在 $t$ 时刻，如果状态 $s$ 被访问，则 $\alpha_t(s) > 0$ ，否则 $\alpha_t(s) = 0$ 。
+
+**证明**
+
+本证明使用了 [强化学习的数学原理学习笔记-随机近似算法 ](https://zhuanlan.zhihu.com/p/1945521237846623444) 中的Dvoretzky 定理推广，即
+
+（Dvoretzky定理推广） 给定一个有限实数集合 $\mathcal{S}$ 。对 $s \in \mathcal{S}$ 有如下随机过程：
+$$
+\Delta_{k+1}(s) = (1 - \alpha_k(s))\Delta_k(s) + \beta_k(s)\eta_k(s)
+$$
+ 如果对于所有 $s \in \mathcal{S}$ 下面的条件都成立，那么 $\Delta_k(s)$ 几乎必然收敛到 0：
+
+(a) $\sum_k{\alpha_k(s)} = \infty, \sum_{k}\alpha_k^2(s) < \infty, \sum_{k}\beta_k^2(s) < \infty$ ，并且 $\mathbb{E}[\beta_k(s) \mid \mathcal{H}_k] \le \mathbb{E}[\alpha_k(s) \mid \mathcal{H}_k]$ 一致几乎必然成立
+
+(b) $\| \mathbb{E}[\eta_k(s) \mid \mathcal{H}_k] \|_{\infty} \le \gamma \|\Delta_k \|_{\infty}$ ，其中 $\gamma \in (0,1) $
+
+(c) $\text{var}[\eta_k(s) \mid \mathcal{H}_k] \le C(1 + \|\Delta_k(s) \|_{\infty})^2$ ，这里的 $C$ 是一个常数
+
+其中 $\mathcal{H}_k = \{\Delta_k, \Delta_{k-1}, \dots,\eta_{k-1}, \dots, \alpha_{k-1}, \dots, \beta_{k-1}, \dots \}$ 代表历史信息， $\|\cdot \|_{\infty}$ 代表最大范数。
+
+考虑状态 $s \in \mathcal{S}$ ，在 $t$ 时刻，式(1) 为
+$$
+v_{t+1}(s) = v_t(s) - \alpha_t \big(v_t(s) - (r_{t+1} + \gamma v_{t}(s_{t+1})) \big), \quad 如果s = s_t \tag{7}
+$$
+或者 
+$$
+v_{t+1}(s) = v_t(s), \quad 如果s \neq s_t \tag{8} 
+$$
+
+定义估计误差为
+$$
+\Delta_t(s) \doteq v_t(s) - v_{\pi}(s)
+$$
+其中 $v_{\pi}(s)$ 是在策略 $\pi$ 下 $s$ 的状态值。
+
+在式(7) 的两边减去 $v_\pi(s)$ 可得
+$$
+\begin{aligned}
+\Delta_{t+1}(s) &= (1 - \alpha_t(s)) \Delta_t(s) + \alpha_t(s) \underbrace{(r_{t+1} + \gamma v_t(s_{t+1}) - v_{\pi}(s))}_{\eta_t(s)} \\
+&= (1- \alpha_t(s))\Delta_t(s) + \alpha_t(s) \eta_t(s), \quad s=s_t 
+\end{aligned} \tag{9} 
+$$
+在式(8) 两边减去 $v_\pi(s)$ 可得
+$$
+\Delta_{t+1}(s) = \Delta_t(s) = (1- \alpha_t(s))\Delta_t(s) + \alpha_t(s)\eta_t(s) \quad s \neq s_t
+$$
+其中 $\alpha_t(s) = 0, \eta_t(s) = 0$ 。上式与式(9)的表达式完全相同，因此，无论 $s = s_t$ 与否，我们都可以得到如下统一表达式：
+$$
+\Delta_{t+1}(s) = (1 - \alpha_t(s))\Delta_t(s) + \alpha_t(s)\eta_t(s)
+$$
+上式与 Dvoretzky 定理推广中的表达式一致。下面证明定理 1 满足Dvoretzky 定理推广的三个条件。
+
+**条件(a)**与定理 1 中的条件相同。
+
+**条件(b)**：一旦 $s$ 给定，由于马尔可夫性质，不论 $\eta_t(s) = r_{t+1} + \gamma v_t(s_{t+1}) - v_{\pi}(s)$ 或者 $\eta_t(s) = 0$ 都不依赖历史信息。因此，有 $\mathbb{E}[\eta_t(s) \mid \mathcal{H}_t] = \mathbb{E}[\eta_t(s)]$ 。
+
+当 $s \neq s_t$ 时，我们有 $\eta_t(s) = 0$ ，进而
+$$
+|\mathbb{E}[\eta_t(s)] | = 0 \le \gamma \|\Delta_t(s) \|_{\infty} \tag{10}
+$$
+当 $s = s_t$ 时，我们有
+$$
+\begin{aligned}
+\mathbb{E}[\eta_t(s)] &= \mathbb{E}[\eta_t(s_t)] \\
+&= \mathbb{E}[r_{t+1} + \gamma v_t(s_{t+1}) - v_{\pi}(s_t) \mid s_t] \\
+&= \mathbb{E}[r_{t+1} + \gamma v_t(s_{t+1}) \mid s_t] - v_{\pi}(s_t)
+\end{aligned}
+$$
+将 $v_{\pi}(s_t) = \mathbb{E}[r_{t+1} + \gamma v_{\pi}(s_{t+1}) \mid s_t]$ 代入上式可得
+$$
+\begin{aligned}
+\mathbb{E}[\eta_t(s)] &= \gamma \mathbb{E}[v_t(s_{t+1}) - v_{\pi}(s_{t+1}) \mid s_t] \\
+&= \gamma \sum_{s' \in \mathcal{S}}p(s' \mid s_t)[v_t(s') - v_{\pi}(s')] 
+\end{aligned}
+$$
+对上式两边求绝对值可得
+$$
+\begin{aligned}
+|\mathbb{E}[\eta_t(s)]| &= \gamma \bigg|\sum_{s' \in \mathcal{S}}p(s' \mid s_t)[v_t(s') - v_{\pi}(s')] \bigg| \\
+&= \gamma \sum_{s' \in \mathcal{S}}p(s' \mid s_t) \max_{s' \in \mathcal{S}} \big|v_t(s') - v_{\pi}(s') \big| \\
+&= \gamma \max_{s' \in \mathcal{S}} \big|v_t(s') - v_\pi(s') \big| \\
+&= \gamma \|v_t(s') - v_\pi(s') \|_{\infty} \\
+&= \gamma \|\Delta_t(s) \|_{\infty}
+\end{aligned} \tag{11}
+$$
+根据式(10) 和 式(11) ，不论 $s$ 是否等于 $s_t$ ，都有 $|\mathbb{E}[\eta_t(s)]| \le \gamma \|\Delta_t(s) \|_{\infty}$ ，因此
+$$
+\|\mathbb{E}[\eta_t(s)] \|_{\infty} \le \gamma \|\Delta_t(s) \|_{\infty}
+$$
+**条件(c)** 当 $s \neq s_t$ 时， $\text{var}[\eta_t(s) \mid \mathcal{H}_t] = 0$ 。
+
+当 $s = s_t$ 时， $\text{var}[\eta_t(s) \mid \mathcal{H}_t] = \text{var}[r_{t+1} + \gamma v_{t}(s_{t+1}) - v_{\pi}(s_t) \mid s_t] = \text{var}[r_{t+1} + \gamma v_{t}(s_{t+1}) \mid s_t]$ 。因为奖励 $r_{t+1}$ 有界，即存在 $R_{\max}$ 使得 $|r_{t+1}|\le R_{\max}$。由于策略 $\pi$ 和状态空间 $ \mathcal{S}$ 有限，真实值函数$v_{\pi}$ 也有界，且满足：
+$$
+|v_\pi(s)| \leq \frac{R_{\max}}{1-\gamma} \quad \forall s \in \mathcal{S}
+$$
+
+令 $V_{\max} = \frac{R_{\max}}{1-\gamma}$，则 $|v_\pi(s)| \leq V_{\max}$。
+
+现在，考虑估计值 $v_t(s)$。由于 $\Delta_t(s) = v_t(s) - v_\pi(s)$，有：
+
+$$
+|v_t(s)| \leq |v_\pi(s)| + |\Delta_t(s)| \leq V_{\max} + \|\Delta_t\|_\infty
+$$
+
+因此，对于任意状态 $s_{t+1}$，有：
+
+$$
+|v_t(s_{t+1})| \leq V_{\max} + \|\Delta_t\|_\infty
+$$
+
+现在，定义随机变量 $Y = r_{t+1} + \gamma v_t(s_{t+1})$。给定 $s_t$，有：
+
+$$
+\begin{aligned}
+|Y| &\leq |r_{t+1}| + \gamma |v_t(s_{t+1})| \\
+&\leq R_{\max} + \gamma (V_{\max} + \|\Delta_t\|_\infty)
+\end{aligned}
+$$
+
+代入 $V_{\max} = \frac{R_{\max}}{1-\gamma}$，得：
+
+$$
+\begin{aligned}
+|Y| &\leq R_{\max} + \gamma \left( \frac{R_{\max}}{1-\gamma} + \|\Delta_t\|_\infty \right) \\
+&= R_{\max} \left( 1 + \frac{\gamma}{1-\gamma} \right) + \gamma \|\Delta_t\|_\infty \\
+&= \frac{R_{\max}}{1-\gamma} + \gamma \|\Delta_t\|_\infty \\
+&= V_{\max} + \gamma \|\Delta_t \|_{\infty}
+\end{aligned}
+$$
+
+由于 $\gamma \in [0,1)$，有 $\gamma \|\Delta_t\|_{\infty} \leq \|\Delta_t\|_{\infty}$，因此：
+
+$$
+|Y| \leq V_{\max} + \|\Delta_t\|_{\infty}
+$$
+
+方差满足：
+
+$$
+\text{var}[Y \mid s_t] \leq \mathbb{E}[Y^2 \mid s_t] \leq (V_{\max} + \|\Delta_t\|_{\infty})^2
+$$
+
+现在，需要证明存在常数 $C$，使得：
+
+$$
+(V_{\max} + \|\Delta_t\|_{\infty})^2 \leq C(1 + \|\Delta_t\|_{\infty})^2
+$$
+
+令 $x = \|\Delta_t\|_{\infty} \geq 0$。考虑函数 $f(x) = V_{\max} + x$ 和 $g(x) = 1 + x$。由于 $V_{\max} \geq 0$，有：
+
+$$
+V_{\max} + x \leq (V_{\max} + 1)(1 + x) \quad \forall x \geq 0
+$$
+
+这是因为：
+- 若 $x \leq 1$，则 $V_{\max} + x \leq V_{\max} + 1 \leq (V_{\max} + 1)(1 + x)$（因为 $1 + x \geq 1$）。
+- 若 $x > 1$，则 $V_{\max} + x \leq (V_{\max} + 1)x \leq (V_{\max} + 1)(1 + x)$（因为 $x \leq 1 + x$）。
+
+因此：
+
+$$
+(V_{\max} + x)^2 \leq (V_{\max} + 1)^2(1 + x)^2
+$$
+
+取 $C = (V_{\max} + 1)^2$，则：
+
+$$
+\text{var}[Y \mid s_t] \leq C(1 + \|\Delta_t\|_{\infty})^2
+$$
+
+综上，当 $s = s_t$ 时，条件(c)成立。
+
+结合当 $s \neq s_t$ 时 $\text{var}[\eta_t(s) \mid \mathcal{H}_t] = 0$ 显然满足条件(c)，因此对于所有 $s \in \mathcal{S}$，条件(c)都成立。得证。
+
+## 动作值估计：Sarsa
+
+时序差分算法不仅可用于估计状态值，还可直接估计动作值，这为后续的策略改进奠定了基础。Sarsa 算法正是基于这一思想发展而来的在线学习算法，它通过采样直接学习动作值函数。
+
+Sarsa 的核心思想与状态值TD算法一脉相承，都是通过时序差分误差来更新价值估计。两者的关键区别在于：
+
+- **状态值TD**：估计 $v_\pi(s)$，需要 $(s_t, r_{t+1}, s_{t+1})$ 三元组
+- **Sarsa**：估计 $q_\pi(s,a)$，需要 $(s_t, a_t, r_{t+1}, s_{t+1}, a_{t+1})$ 五元组
+
+### 算法描述
+
+我们的目标是估计给定策略 $\pi$ 的动作值函数。假设我们可以获得由策略 $\pi$ 生成的经验样本序列：$(s_0, a_0, r_1, s_1, a_1, \dots, s_t, a_t, r_{t+1}, s_{t+1}, a_{t+1}, \dots)$。基于此，Sarsa 算法的更新规则如下：
+$$
+q_{t+1}(s_t, a_t) = q_t(s_t,a_t) - \alpha_t(s_t,a_t)\big[q_t(s_t,a_t) - (r_{t+1} + \gamma q_t(s_{t+1}, a_{t+1})) \big], \tag{12} \\
+q_{t+1}(s, a) = q_t(s,a), \quad 当(s,a) \neq (s_t, a_t)
+$$
+其中，$q_t(s_t, a_t)$ 是 $t$ 时刻对 $q_{\pi}(s_t, a_t)$ 的估计值，$\alpha_t(s_t, a_t)$ 是相应的学习率。在每一时间步 $t$，只有当前的状态-动作对 $(s_t, a_t)$ 的估计值会被更新，其他所有状态-动作对的估计值保持不变。
+
+### 重要性质
+
+Sarsa 算法得名于其每次更新所需的五元组：$(s_t, a_t, r_{t+1}, s_{t+1}, a_{t+1})$（State-Action-Reward-State-Action）。该算法本质上是求解以下贝尔曼期望方程的随机近似算法：
+$$
+q_{\pi}(s,a) = \mathbb{E}[R_{t+1} + \gamma q_{\pi}(S_{t+1}, A_{t+1}) \mid S_t = s, A_t = a], \quad \text{对任意 (s,a)} \tag{13}
+$$
+**式(13) 的推导（贝尔曼期望方程）**
+
+从动作值函数的定义出发，其贝尔曼方程为：
+$$
+\begin{aligned}
+q_{\pi}(s,a) &= \sum_{r}rp(r \mid s,a) + \gamma \sum_{s'}\sum_{a'}q_{\pi}(s',a')p(s' \mid s,a)\pi(a' \mid s') \\
+&= \sum_{r}rp(r \mid s,a) + \gamma \sum_{s'}p(s' \mid s,a)\sum_{a'}q_{\pi}(s',a')\pi(a' \mid s')
+\end{aligned} \tag{14}
+$$
+
+根据马尔可夫性质，在给定当前状态 $s$ 和动作 $a$ 的情况下，下一状态 $s'$ 仅取决于当前状态和动作，而下一动作 $a'$ 仅取决于下一状态 $s'$ 和策略 $\pi$。因此，状态-动作对的转移概率可分解为：
+$$
+\begin{aligned}
+p(s',a' \mid s,a) &= p(s' \mid s,a)p(a' \mid s',s,a)\\
+&= p(s' \mid s,a)p(a' \mid s') \\
+&= p(s' \mid s,a)\pi(a' \mid s')
+\end{aligned}
+$$
+将上式代入式(14)，可得：
+$$
+q_{\pi}(s,a) = \sum_{r}rp(r \mid s,a) + \gamma \sum_{s'}\sum_{a'}q_{\pi}(s', a')p(s' ,a' \mid s,a)
+$$
+根据期望的定义，上式等价于：
+$$
+q_{\pi}(s,a) = \mathbb{E}[R_{t+1} + \gamma q_{\pi}(S_{t+1}, A_{t+1}) \mid S_t = s, A_t = a]
+$$
+这正是式(13)，它建立了当前动作值与下一状态-动作对动作值之间的期望关系。
+
+**定理2**（Sarsa的收敛性）给定一个策略 $\pi$ ，基于式(2) 中的 Sarsa 算法，如果 $\sum_{t}\alpha_t(s,a) = \infty$ 且 $\sum_{t} \alpha^2_{t}(s,a) < \infty$ 对于所有的 $(s,a)$ 都成立，那么 $q_t(s,a)$ 随着 $t \rightarrow \infty$ 会几乎必然收敛到 $q_{\pi}(s,a)$ 。
+
+**证明概要**
+Sarsa 算法的收敛性证明在思想上与状态值TD算法（定理1）的证明完全相同。其核心步骤如下：
+
+1. **定义估计误差**： $\Delta_t(s, a) = q_t(s, a) - q_{\pi}(s, a)$。
+2. **将更新公式重写为随机近似形式**：误差 $\Delta_t$ 的更新过程可以表述为：
+
+$$
+\Delta_{t+1}(s,a) = (1 - \alpha_t(s,a))\Delta_t(s,a) + \alpha_t(s,a)\eta_t(s,a)
+$$
+
+3. **验证收敛条件**：证明该随机近似过程满足 Dvoretzky 定理的推广形式所需的所有条件（与定理1证明中的条件(a)、(b)、(c)类似）。关键在于证明噪声项 $\eta_t(s, a)$ 的条件期望是有界的，并且其方差满足特定条件。证明过程需利用环境马尔可夫性、奖励的有界性以及动作值函数的有界性。
+
+### 学习最优策略
+
+式(12) 中的 Sarsa 算法只能估计一个给定策略的动作值。要想得到最优策略，我们需要将其与 **策略改进步骤** 相结合。伪代码如下图所示
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20250901161333500.png" alt="image-20250901161333500" style="zoom: 33%;" />
+
+可以看到，每次迭代有两个步骤：第一步是值更新，即更新被访问的状态-动作的估计值；第二步是策略更新，即新的策略要选取最大价值的动作。值得注意的是，在值被更新之后， $s_t$ 的策略会立即被更新，而并不是在更新策略之前充分地评估当时的策略，这也是基于广义策略迭代的思想。
+
+### Expected Sarsa 算法
+
+Expected Sarsa 是一种用于估计给定策略 $\pi$ 的动作值函数（action-value function）的时序差分学习算法。它是 Sarsa 算法的一种变体，通过引入期望值来减少估计的方差，从而提高学习稳定性。
+
+**算法描述**
+
+给定策略 $\pi$，Expected Sarsa 算法的更新规则如下：
+$$
+\begin{aligned}
+q_{t+1}(s_t,a_t) &= q_t(s_t, a_t) - \alpha_t(s_t,a_t)\Big[q_t(s_t, a_t) - (r_{t+1} + \gamma \mathbb{E}[q_{t}(s_{t+1},A)]) \Big], \\
+q_{t+1}(s,a) &= q_t(s,a), \quad 当(s,a) \neq (s_t,a_t)
+\end{aligned}
+$$
+ 上式中 $\mathbb{E}[q_{t}(s_{t+1},A)]$ 是在策略 $\pi$ 下动作值的期望，计算公式为：
+$$
+\mathbb{E}[q_t(s_{t+1}, A)] = \sum_{a} \pi_t(a \mid s_{t+1})q_t(s_{t+1},a) \doteq v_t(s_{t+1})
+$$
+这里 $v_t(s_{t+1})$ 是状态 $s_{t+1}$ 的状态值估计，但基于当前动作值估计 $q_t$。
+
+**与 Sarsa 的区别**
+
+Expected Sarsa 算法与 Sarsa 的区别在于 TD 目标不同，具体来说，Expected Sarsa 算法的 TD目标是 $r_{t+1} + \gamma \mathbb{E}[q_t(s_{t+1}, A)]$ ，而 Sarsa 算法的 TD 目标是 $r_{t+1} + \gamma q_t(s_{t+1}, a_{t+1})$ 。
+
+这种改变减少了算法的随机性，因为 Expected Sarsa 消除了对下一个动作 $a_{t+1}$ 的依赖，从而降低了估计方差。这意味着 Expected Sarsa 涉及的随机变量从 ${s_t,a_t,r_{t+1},s_{t+1},a_{t+1}}$ 减少到 ${s_t,a_t,r_{t+1},s_{t+1}}$，使学习过程更稳定。
+
+**重要性质**
+
+Expected Sarsa 算法可以被看作求解下面方程的随机近似算法
+$$
+q_{\pi}(s,a) = \mathbb{E}[R_{t+1} + \gamma \mathbb{E}[q_{\pi}(S_{t+1}, A_{t+1}) \mid S_{t+1}] \mid S_t = s, A_t = a] \tag{15}
+$$
+其中内部期望 $\mathbb{E}[q_{\pi}(S_{t+1}, A_{t+1}) \mid S_{t+1}]$ 是在给定状态 $S_{t+1}$ 下，动作值关于策略 $\pi$ 的期望，即状态值 $v_{\pi}(S_{t+1})$：
+$$
+\mathbb{E}[q_{\pi}(S_{t+1}, A_{t+1}) \mid S_{t+1}] = \sum_{A'}q_{\pi}(S_{t+1}, A')\pi(A' \mid S_{t+1}) = v_{\pi}(S_{t+1})
+$$
+代入方程 (15)，得到：
+$$
+q_{\pi}(s,a) = \mathbb{E}\Big[R_{t+1} + \gamma v_{\pi}(S_{t+1}) \mid S_t = s, A_t = a \Big]
+$$
+这正是动作值函数的贝尔曼方程，验证了 Expected Sarsa 的收敛性——在满足通常的学习率条件下（如 $\sum_t \alpha_t(s,a) = \infty$ 和 $\sum_t \alpha_t^2(s,a) < \infty$），$q_t(s,a)$ 会几乎必然收敛到 $q_{\pi}(s,a)$。
+
+### 动作值估计：n-Step Sarsa
+
+n-Step Sarsa 是 Sarsa 的一种推广。首先回顾一下动作值的定义：
+$$
+q_{\pi}(s,a) = \mathbb{E}[G_t \mid S_t = s, A_t = a] \tag{16} 
+$$
+其中$G_t$ 是折扣回报
+$$
+G_t = R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \dots
+$$
+实际上， $G_t$ 可以被写成不同的表达式
+$$
+\begin{aligned}
+\text{Sarsa} \leftarrow G_t^{(1)} &= R_{t+1} + \gamma q_{\pi}(S_{t+1}, A_{t+1}), \\
+G_t^{(2)} &= R_{t+1} + \gamma R_{t+2} + \gamma q_{\pi}(S_{t+2}, A_{t+2}), \\
+&\vdots \\
+\text{n-step Sarsa} \leftarrow G_t^{(n)} &= R_{t+1} + \gamma R_{t+2} + \cdots + \gamma^n q_{\pi}(S_{t+n}, A_{t+n}), \\
+&\vdots \\
+\text{蒙特卡罗} \leftarrow G_t^{(\infty)} &= R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \gamma^3 R_{t+4} + \cdots
+\end{aligned}
+$$
+上式中 $G_t^{(1)}, G_t^{(2)}, \dots, G_t^{(n)}$ 的上标仅表示 $G_t$ 的不同分解方式，它们本质上是相等的：
+$$
+G_t = G_t^{(1)} = G_t^{(2)} = G_t^{(n)} = G_t^{(\infty)}
+$$
+将不同的分解方式代入式(16) 中的 $q_{\pi}(s,a)$ 会得到如下不同的算法。
+
+- 当 $n=1 $ 时，我们有
+    $$
+    q_{\pi}(s,a) = \mathbb{E}[G_{t}^{(1)} \mid s,a] = \mathbb{E}[R_{t+1} + \gamma q_{\pi}(S_{t+1}, A_{t+1}) \mid s,a]
+    $$
+    求解这个方程的随机近似算法是
+    $$
+    q_{t+1}(s_t, a_t) = q_t(s_t, a_t) - \alpha_t(s_t, a_t) \Big[q_t(s_t,a_t) - (r_{t+1} + \gamma q_{t}(s_{t+1}, a_{t+1})) \Big] 
+    $$
+    上式就是 Sarsa 算法。
+
+- 当 $n = \infty$ 时，我们有
+    $$
+    q_{\pi}(s,a) = \mathbb{E}[G_{t}^{(\infty)} \mid s,a] = \mathbb{E}[R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \gamma^3 R_{t+4} + \cdots \mid s,a]
+    $$
+    求解这个方程的随机近似算法是
+    $$
+    q_{t+1}(s_t, a_t) = g_t \doteq r_{t+1} + \gamma r_{t+2} + \gamma ^2 r_{t+3} + \dots
+    $$
+    其中 $g_t$ 是 $G_t$ 的一个样本。上式实际上就是蒙特卡罗方法，它使用从 $(s_t, a_t)$ 开始的回报来近似 $(s_t, a_t)$ 的动作值
+
+- 当 $n$ 取一般的自然数时，我们有
+    $$
+    q_{\pi}(s,a) = \mathbb{E}[G_t^{(n)} \mid s,a] = \mathbb{E}[R_{t+1} + \gamma R_{t+2} + \cdots + \gamma^n q_{\pi}(S_{t+n}, A_{t+n}) \mid s,a]
+    $$
+    求解这个方程的随机近似算法时
+    $$
+    q_{t+1}(s_t, a_t) = q_t(s_t, a_t) - \alpha_t(s_t, a_t) \Big[q_t(s_t ,a_t) - (r_{t+1} + \gamma r_{t+2} + \gamma^2 r_{t+3} + \dots + \gamma^nq_t(s_{t+n} ,a_{t+n}) \Big] \tag{17}
+    $$
+    这个算法被称为 n-step Sarsa 算法。
+
+由于 $n$-Step Sarsa 包含了 Sarsa 和蒙特卡罗这两个极端情况，因此其性能也介于 Sarsa 和蒙特卡罗之间。如果 $n$ 较大，$n$-Step Sarsa 接近于蒙特卡罗：其估计具有较小的偏差（bias）但较大的方差。如果 $n$ 较小，$n$-Step Sarsa 接近于 Sarsa：其估计具有较小的方差但较大的偏差。
+
+最后，这里介绍的 $n$-Step Sarsa 仅可用于评价一个给定的策略。为了得到最优策略，它需要与策略改进步骤结合，具体流程类似于 Sarsa。值得注意的是，在实现 $n$-Step Sarsa 算法时，我们需要经验样本 $(s_t, a_t, r_{t+1}, s_{t+1}, a_{t+1}, \ldots, r_{t+n}, s_{t+n}, a_{t+n})$。由于我们在 $t$ 时刻还无法拿到样本 $(r_{t+n}, s_{t+n}, a_{t+n})$，因此必须等到 $t+n$ 时刻才能更新 $(s_t, a_t)$ 的 $q$ 值。为此，式(17)可以被重新写为
+
+$$
+\begin{aligned}
+q_{t+n}(s_t, a_t) &= q_{t+n-1}(s_t, a_t) \\
+&\quad - \alpha_{t+n-1}(s_t, a_t) \left[ q_{t+n-1}(s_t, a_t) \right. \\
+&\quad \left. - (r_{t+1} + \gamma r_{t+2} + \ldots + \gamma^{n-1} r_{t+n} + \gamma^n q_{t+n-1}(s_{t+n}, a_{t+n})) \right]
+\end{aligned}
+$$
+
+其中 $q_{t+n}(s_t, a_t)$ 是在 $t+n$ 时刻对 $q_\pi(s_t, a_t)$ 的估计。
+
+## 最优动作值估计
+
+### 算法描述
+
+Q-learning 算法如下所示
+$$
+q_{t+1}(s_t, a_t) = q_t(s_t, a_t) - \alpha_t(s_t,a_t) \Big[q_t(s_t, a_t) - (r_{t+1} + \gamma \max_{a \in \mathcal{A}}q_t(s_{t+1}, a)) \Big] \tag{18} \\
+q_{t+1}(s,a) = q_{t}(s,a) \quad 当(s,a) \neq (s_t ,a_t)
+$$
+其中 $t = 0,1,2,\dots$ 。这里 $q_t(s_t,a_t)$ 是对 $(s_t, a_t)$ 的最优动作值估计，而 $\alpha_t(s_t, a_t)$ 是学习率。
+
+**与 Sarsa 的区别**
+
+Q-learning 与 Sarsa算法的区别在于 TD 目标，具体来说，Q-learning 的 TD 目标是 $r_{t+1} + \gamma \max_{a} q_t(s_{t+1}, a)$ ，而 Sarsa 的 TD 目标则是 $r_{t+1} + \gamma q_t(s_{t+1}, q_{t+1})$ 。因此，如果当前的状态-动作是 $(s_t, a_t)$ ，Sarsa 算法的更新需要样本 $(r_{t+1}, s_{t+1}, a_{t+1})$ 而Q-learning 只需要 $(r_{t+1}, s_{t+1})$ 。
+
+实际上，Q-learning 是一个求解如下 贝尔曼最优方程 的随机近似算法：
+$$
+q(s,a) = \mathbb{E} \Big[R_{t+1} + \gamma \max_{a}q(S_{t+1}, a) \mid S_t = s, A_t = a \Big] \tag{19}
+$$
+上面这个方程是基于动作值的贝尔曼最优方程。证明过程如下
+
+根据期望的定义，(19) 可以写成
+$$
+q(s,a) = \sum_{r}p(r \mid s,a)r + \gamma \sum_{s'}p(s' \mid s,a) \max_{a \in \mathcal{A}(s')} q(s',a)
+$$
+对方程的两边取最大值可得
+$$
+\max_{a \in \mathcal{A}(s)}q(s,a) = \max_{a \in \mathcal{A}(s)}\left[\sum_{r}p(r \mid s,a)  + \gamma\sum_{s'}p(s' \mid s,a)\max_{a \in \mathcal{A}(s')}q(s',a) \right]
+$$
+通过定义 $v(s) \doteq \max_{a \in \mathcal{A}(s)} q(s,a)$ ，上面方程可以重写成
+$$
+\begin{aligned}
+v(s) &= \max_{a \in \mathcal{A}(s)} \left[\sum_{r}p(r \mid s,a)r + \gamma \sum_{s'}p(s' \mid s,a)v(s')  \right] \\
+&= \max_{\pi}\sum_{a \in \mathcal{A}(s)}\pi(a\mid s) \left[\sum_{r}p(r \mid s,a)r + \gamma \sum_{s'}p(s' \mid s,a)v(s') \right]
+\end{aligned}
+$$
+上式就是用状态值表示的贝尔曼最优方程。
+
+### Off-policy 和 On-policy
+
+我们称**采集经验样本的策略**为**行为策略**（behavior policy），称**待评估和改进的策略**为**目标策略**（target policy）。在线策略（on-policy）算法是指行为策略与目标策略为同一策略；而离线策略（off-policy）算法则是指行为策略与目标策略是不同的策略。Sarsa 是典型的在线策略算法，而 Q-learning 是典型的离线策略算法。
+
+离线策略算法的优势在于能够利用其他策略产生的经验样本进行学习。一个常见的做法是使用**探索性较强**的行为策略（例如 ε-greedy 策略）与环境交互，收集经验数据，并利用这些数据来优化一个**更具 exploit 性**的目标策略（例如贪婪或近似贪婪策略）。
+
+这种学习架构具有以下重要优势：
+
+- **数据利用效率高**：可以重复利用历史经验或由其他智能体采集的数据进行学习，显著提升数据的利用效率。
+- **探索与利用相分离**：行为策略可专注于**探索**（广泛尝试不同动作以发现潜在的高回报路径），而目标策略则专注于**利用**（基于当前知识选择最优动作），从而在不影响策略稳定性的前提下实现更充分的环境探索。
+
+### 如何区分是在线策略还是离线策略
+
+我们可以从两个核心维度来区分和理解算法：**一是算法旨在解决的数学问题，二是算法更新所依赖的经验样本的来源**。这两个维度共同决定了算法是在线策略（on-policy）还是离线策略（off-policy）。
+
+**Sarsa 是在线策略（On-policy）算法**
+
+**根本原因在于其数学问题与数据来源的统一性**。Sarsa 算法的迭代过程包含两个紧密相关的步骤：
+
+1. **策略评估**：其目标是求解当前策略 $\pi$ 对应的贝尔曼方程，以估计其动作值函数 $q_{\pi}$。这必然需要由**同一策略 $\pi$** 产生的经验样本才能进行无偏估计。因此，生成数据的**行为策略**就是 $\pi$。
+2. **策略改进**：基于刚刚估计出的 $q_{\pi}$，算法会立即改进策略（例如通过 $\epsilon$-greedy），从而得到一个新的策略 $\pi'$。这个待改进和优化的**目标策略**也正是 $\pi$。
+
+因此，Sarsa 的行为策略和目标策略是**完全相同且同步更新**的，这符合在线策略的严格定义。
+
+**从所需样本的角度看**，Sarsa 每次更新需要五元组 $(s_t, a_t, r_{t+1}, s_{t+1}, a_{t+1})$。其中，两个动作 $a_t$ 和 $a_{t+1}$ 都由**同一个策略** $\pi_b$ 产生：
+$$
+s_{t} \xrightarrow{\pi_b} a_t \xrightarrow{环境} r_{t+1},s_{t+1} \xrightarrow{\pi_{b}}a_{t+1}
+$$
+算法随后利用这些数据来评估并改进策略 $\pi_b$ 本身。数据生成策略与学习目标策略的同一性，再次证明了 Sarsa 是在线策略算法。
+
+**Q-learning 是离线策略（Off-policy）算法**
+
+**其根本原因在于它旨在解决一个不同的数学问题——贝尔曼最优方程**。
+
+- Sarsa 求解的是**特定策略的贝尔曼方程**，其解是该策略的动作值函数。
+- Q-learning 求解的是**贝尔曼最优方程**，其解直接是**最优动作值函数** $q_*$，从而可以不依赖任何特定策略而直接得到最优策略。
+
+这一数学本质上的差异导致了其对数据依赖的不同。Q-learning 每次更新只需四元组 $(s_t, a_t, r_{t+1}, s_{t+1})$。其样本生成过程如下：
+$$
+s_t \xrightarrow{\pi_b} a_t \xrightarrow{环境} r_{t+1},s_{t+1}
+$$
+在此过程中，**行为策略** $\pi_b$（例如一个探索性的 $\epsilon$-greedy 策略）只负责生成当前动作 $a_t$。而后续的奖励 $r_{t+1}$ 和状态 $s_{t+1}$ 由环境模型决定。在更新时，算法通过 $\max_{a} q(s_{t+1}, a)$ 来计算目标值，这实质上引入了一个完全贪婪的**目标策略**。
+
+因此，Q-learning 使用行为策略 $\pi_b$ 生成的数据，来学习和优化另一个不同的目标策略（最优贪婪策略）。这种**行为策略与目标策略的分离**，是离线策略算法的决定性特征。
+
+**实现伪代码**
+
+在线策略模式
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20250901190513800.png" alt="image-20250901190513800" style="zoom:33%;" />
+
+离线策略模式
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20250901190616417.png" alt="image-20250901190616417" style="zoom:33%;" />
+
+## 时序差分算法的统一框架
+
+时序差分（TD）算法在动作值估计上可以采用一个统一的更新表达式来描述：
+$$
+q_{t+1}(s_t ,a_t) = q_t(s_t, a_t) - \alpha_t(s_t,a_t)[q_{t}(s_t, a_t) - \bar{q}_t] \tag{20}
+$$
+其中，$\bar{q}_t$ 称为 **TD 目标**。各种 TD 算法均可用式 (20) 表示，其核心区别在于 TD 目标 $\bar{q}_t$ 的计算方式不同。值得注意的是，蒙特卡洛方法也可视为该框架的一个特例：若令 $\alpha_t(s_t, a_t) = 1$，则更新变为 $q_{t+1} = \bar{q}_t$，即用一次完整的回报直接更新估计值。
+
+从数学角度看，算法 (20) 可被理解为求解统一方程 $q(s, a) = \mathbb{E}[\bar{q}_t \mid s, a]$ 的随机近似算法，该方程的具体形式随算法不同而变化。
+
+**表 7.2 时序差分方法的统一框架**。这里 BE 和 BOE 分别代表贝尔曼方程和贝尔曼最优方程。
+
+| 算法         | 式(20)中 TD 目标  $\bar{q}_t$  的表达式                      |
+| ------------ | ------------------------------------------------------------ |
+| Sarsa        | $ \bar{q}_t = r_{t+1} + \gamma q_t (s_{t+1}, a_{t+1}) $      |
+| n-step Sarsa | $\bar{q}_t = r_{t+1} + \gamma r_{t+2} + \cdots + \gamma^n q_t (s_{t+n}, a_{t+n}) $ |
+| Q-learning   | $\bar{q}_t = r_{t+1} + \gamma \max_a q_t (s_{t+1}, a) $      |
+| Monte Carlo  | $ \bar{q}_t = r_{t+1} + \gamma r_{t+2} + \gamma^2 r_{t+3} + \cdots$ |
+
+| 算法         | 求解的数学方程                                               |
+| ------------ | ------------------------------------------------------------ |
+| Sarsa        | BE:  $q_\pi (s, a) = \mathbb{E} [R_{t+1} + \gamma q_\pi (S_{t+1}, A_{t+1}) \mid S_t = s, A_t = a] $ |
+| n-step Sarsa | BE:  $q_\pi (s, a) = \mathbb{E} [R_{t+1} + \gamma R_{t+2} + \cdots + \gamma^n q_\pi (S_{t+n}, A_{t+n}) \mid S_t = s, A_t = a]$ |
+| Q-learning   | BOE:  $q(s, a) = \mathbb{E} [R_{t+1} + \gamma \max_a q(S_{t+1}, a) \mid S_t = s, A_t = a]$ |
+| Monte Carlo  | BE:  $q_\pi (s, a) = \mathbb{E} [R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \cdots \mid S_t = s, A_t = a] $ |
+
+**框架关系说明**：
+
+- **n-step Sarsa** 是连接 Sarsa 与蒙特卡洛方法的桥梁：当 $n=1$ 时，即为 Sarsa；当 $n$ 足够大直至回合结束时，即为蒙特卡洛方法。
+- **Q-learning** 的 TD 目标基于贝尔曼**最优**方程，因此其目标策略（贪婪策略）与采集数据的行为策略可以不同，使其成为离线策略算法。
+- 该统一框架揭示了不同算法之间的内在联系：它们都在尝试用不同的方式估计当前值函数 $q_t(s_t, a_t)$ 与一个更具信息量的目标 $\bar{q}_t$ 之间的差异（TD误差），并据此进行迭代更新。
+
+## References
+
+[强化学习的数学原理 Github 官网](https://github.com/MathFoundationRL/Book-Mathematical-Foundation-of-Reinforcement-Learning)
+
+[动手学强化学习](https://hrl.boyuai.com/chapter/1/%E6%97%B6%E5%BA%8F%E5%B7%AE%E5%88%86%E7%AE%97%E6%B3%95/)

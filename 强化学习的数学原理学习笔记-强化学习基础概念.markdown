@@ -331,7 +331,6 @@ $$
   R_i = \sum_{j \neq i} |[I - \gamma P_\pi]_{ij}| = \sum_{j \neq i} \gamma p_\pi(s_j \mid s_i) = \gamma (1 - p_{\pi}(s_i \mid s_i))
   $$
   
-  
 - 由于 $\gamma < 1$ 且 $P_\pi$ 是随机矩阵，显然有：
   $$
   R_i < c_i
@@ -402,13 +401,13 @@ $$
 
 其中：
 
-- $q_{\pi}$ 是一个动作值向量，元素为  
+- $q_{\pi}$ 是一个动作值向量，元素为 
   $[q_{\pi}]_{(s,a)} = q_{\pi}(s,a)$；
-- $\tilde{r}$ 是即时奖励向量，元素为  
+- $\tilde{r}$ 是即时奖励向量，元素为 
   $[\tilde{r}]_{(s,a)} = \sum_{r \in \mathcal{R}} p(r \mid s,a) \, r$；
-- $P$ 是概率转移矩阵，其定义为  
+- $P$ 是概率转移矩阵，其定义为 
   $[P]_{(s,a), s'} = p(s' \mid s,a)$；  
-- $\Pi$ 是一个**块对角矩阵 (block diagonal matrix)**，其中每个块是 $1 \times |\mathcal{A}|$ 的行向量：  
+- $\Pi$ 是一个**块对角矩阵 (block diagonal matrix)**，其中每个块是 $1 \times |\mathcal{A}|$ 的行向量： 
   $\Pi_{s',(s',a')} = \pi(a' \mid s')$，其余元素为 $0$。
 
 ---

@@ -1,0 +1,564 @@
+# 强化学习的数学原理学习笔记-随机近似算法
+
+## 引言
+
+本文内容从经典的期望值估计问题出发，揭示了传统批量方法的局限性，进而引入增量式方法的优势。重点阐述了罗宾斯-门罗（Robbins-Monro）算法这一随机近似领域的开创性工作，深入分析了其收敛条件与原理。文章还介绍了更为一般的 Dvoretzky 定理，为分析随机算法的收敛性提供了强大框架。最后，笔记将随机近似理论与随机梯度下降（SGD）算法联系起来，展示了期望值估计是SGD的一个特例，并分析了SGD的收敛模式及其变体（如小批量梯度下降）。
+
+### 期望值估计
+
+考虑一个随机变量 $X$ ，它取值于有限集 $\mathcal{X}$ 。我们的目标是估计期望值 $\mathbb{E}[X]$ 。假设有一个独立同分布的样本序列 $\{x_i \}_{i=1}^{n}$ 。传统方法是收集所有样本后计算平均值：
+$$
+\mathbb{E}[X] \approx \bar{x} \doteq \frac{1}{n} \sum_{i = 1}^n x_i \tag{1}
+$$
+根据大数定律，当 $n \rightarrow \infty$ 时，$\bar{x} \rightarrow \mathbb{E}[X]$ 。然而，这种方法有两个明显缺点：(1)需要等待收集所有样本；(2)需要存储全部数据且每次计算都需遍历全体数据。
+
+### 增量式方法的优势
+
+为了解决上述问题，我们引入**增量式方法**，它能够在每接收到一个新样本时就对已有估计进行更新，而不需要等待所有数据。
+
+令 $w_{k+1}$ 表示前 $k$ 个样本的均值：
+$$
+w_{k+1} \doteq \frac{1}{k} \sum_{i=1}^{k} x_i, \quad k=1,2,\dots
+$$
+类似地
+$$
+w_k = \frac{1}{k-1} \sum_{i=1}^{k-1} x_i , \quad k=1,2,\dots
+$$
+我们将 $w_{k+1}$ 用 $w_k$ 表示：
+$$
+w_{k+1} = \frac{1}{k} \sum_{i=1}^{k} x_i = \frac{1}{k}\left(\sum_{i=1}^{k-1}x_i + x_{k} \right) = \frac{1}{k}((k-1)w_k + x_k) = w_k - \frac{1}{k}(w_k - x_k)
+$$
+这样我们得到如下增量式算法
+$$
+w_{k+1} = w_k - \frac{1}{k}(w_k - x_k) \tag{2}
+$$
+将$\frac{1}{k}$ 用 $\alpha_k$ 替换， 将(2)推广得到一个更一般化的算法：
+$$
+w_{k+1} = w_k - \alpha_k(w_k - x_k) = w_k + \alpha_k(x_k - w_k) \tag{3}
+$$
+这个更新规则非常直观：如果新样本 $x_{k+1}$ 大于当前的估计值 $w_k$，我们就将估计值向上调整；反之，如果新样本更小，我们就将估计值向下调整。调整的幅度由步长 $\alpha_k$ 控制，在上文介绍的情况中，步长 $\alpha_k = \frac{1}{k}$ 会随着样本增多而不断减小，确保我们的估计最终会收敛到真正的期望值。
+
+## 罗宾斯-门罗算法
+
+随机近似算法（Stochastic Approximation, SA）是一类用于求解方程根或优化问题的随机迭代方法。**Robbins–Monro（RM）算法**是该领域的开创性工作，它首次提出了在噪声环境下通过递推方式逼近未知方程根的思想。前文介绍的基于期望值的随机估计方法，可以看作是 RM 算法在特殊情形下的一个具体实例。
+
+下面详细介绍这个算法，假设我们想要求解如下方程：
+$$
+g(w) = 0
+$$
+其中 $w \in \mathbb{R}$ 是未知变量，$g:\mathbb{R} \rightarrow \mathbb{R}$ 是一个函数。关键在于，函数 $g$ 的表达式是**未知的**，我们无法直接求解，只能通过 **实验** 来观测它：对于任意输入 $w$，我们可以得到一个输出观测值，该观测值等于函数值 $g(w)$ 加上一个随机噪声 $\eta$
+$$
+\tilde{g}(w, \eta) = g(w) + \eta
+$$
+其中 $\eta \in \mathbb{R}$ 是观测噪声（其分布可以是任意的，并不限于高斯分布）。求解 $g(w) = 0$ 的 RM 算法是一个迭代过程：
+$$
+w_{k+1} = w_k - a_k \tilde{g}(w_k, \eta_k), \quad k=1,2,\dots \tag{4}
+$$
+其中 $w_k$ 是第 $k$ 次方程解的估计值， $\tilde{g}(w_k, \eta_k)$ 是输入 $w_k$ 后输出的观测值，$a_k$ 是一个正系数。
+
+### **收敛条件**
+
+**定理1**（罗宾斯-门罗定理） 在(4)中的 RM 算法中，如果下面三个条件全部成立：
+
+(a) 存在两个常数 $c_1,c_2 \gt 0$ ，使得 $0 < c_1 \le \nabla_w g(w) \le c_2$ 对于所有的 $w$ 成立
+
+(b) $\sum_{k=1}^{\infty} a_k = \infty$ 且 $\sum_{k=1}^{\infty} a_k^2 < \infty$ 
+
+(c) $\mathbb{E}[\eta_k \mid \mathcal{H}_k] = 0 $ 且 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] < \infty $ ，
+
+其中 $\mathcal{H} = \{w_k,w_{k-1},\dots  \}$ ，那么 $w_k$ 几乎必然收敛到 $g(w^*) = 0$ 的根 $w^*$ 。
+
+**条件理解**
+
+**条件 (a)**  $0 < c_1 \le \nabla_w g(w)$ 条件要求 $g(w)$ 是一个单调递增的函数，这确保了 $g(w)$ 的根存在并且是唯一的，如果 $g(w)$ 是目标函数 $J(w)$ 的梯度（即 $g(w) = \nabla_w J(w)$），那么这个条件等价于 $J(w)$ 是强凸（Strongly Convex） 的，这是优化问题中常见且宽松的假设。若 $g(w)$ 单调递减，可取负号变为单调递增，从而满足条件。条件 $\nabla_w g(w) \le c_2$ 保证了$g(w)$ 的梯度不能趋于无穷。
+
+**条件 (b)** 这是个关于 $a_k$ 的条件，其中 $\sum_{k=1}^{\infty} a_k^2 < \infty$ 意味着 $\lim_{n \rightarrow \infty} \sum_{k=1}^n a_k^2$ 是由上界的，这要求 $a_k$ 随着 $k \rightarrow \infty$ 收敛到 0。条件 $\sum_{k=1}^{\infty} a_k = \infty$ 意味着 $\lim_{n \rightarrow \infty} \sum_{k=1}^n a_k$ 是无限大的，这要求 $a_k$ 不能太快地收敛到 0。
+
+**条件 (c)** 约束了观测噪声 $\eta_k$ 的统计特性，要求其关于历史信息 $\mathcal{H}_k$ 的条件期望为零、条件方差有界。该条件并不要求噪声服从高斯分布，只需满足无偏性和二阶矩有界。一个常见且重要的特例是 $\{\eta_k \}$ 为独立同分布随机序列，因此满足 $\mathbb{E}[\eta_k] = 0$ 且 $\mathbb{E}[\eta_k^2] < \infty$ 。此时因为 $\eta_k$ 与 $\mathcal{H}_k$ 是独立同分布的，所以 $\mathbb{E}[\eta_k \mid \mathcal{H}_k] = \mathbb{E}[\eta_k] = 0$ 且 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] = \mathbb{E}[\eta_k^2]$ 
+
+### **条件 (b) 相关问题**
+
+1. 为什么条件 (b) 对 RM 算法的收敛是必要的？
+
+第一，条件 $\sum_{k=1}^{\infty} a_k^2 < \infty$ 要求随着 $k \to \infty$ 时 $a_k \to 0$。由于
+
+$$
+w_{k+1} - w_k = -a_k \tilde{g}(w_k, \eta_k),
+$$
+
+如果 $a_k \to 0$，那么 $a_k \tilde{g}(w_k, \eta_k) \to 0$（假设 $\tilde{g}(w_k, \eta_k)$ 总是有界的）。因此，$w_{k+1} - w_k \to 0$，即当 $k \to \infty$ 时 $w_{k+1}$ 与 $w_k$ 非常接近。反过来说，如果 $a_k$ 不会收敛到 0，那么 $w_{k+1}$ 可能不会与 $w_k$ 很近，因此 $w_k$ 会一直波动而无法收敛。
+
+第二，条件 $\sum_{k=1}^{\infty} a_k = \infty$ 表明 $a_k$ 不能太快收敛到 0。我们把 RM 算法的每一步写出来，可得 $w_2 - w_1 = -a_1 \tilde{g}(w_1, \eta_1)$，$w_3 - w_2 = -a_2 \tilde{g}(w_2, \eta_2)$，$w_4 - w_3 = -a_3 \tilde{g}(w_3, \eta_3)$，⋯。把这些式子两边分别相加可以得到
+
+$$
+w_1 - w_\infty = \sum_{k=1}^{\infty} a_k \tilde{g}(w_k, \eta_k).
+$$
+
+我们用反证法。假设 $\sum_{k=1}^{\infty} a_k < \infty$，进而 $\left| \sum_{k=1}^{\infty} a_k \tilde{g}(w_k, \eta_k) \right|$ 也是有上界的，令 $b$ 表示这个上界。因此可以得到
+
+$$
+\left| w_1 - w_\infty \right| = \left| \sum_{k=1}^{\infty} a_k \tilde{g}(w_k, \eta_k) \right| \leq b. \tag{5}
+$$
+
+此时，如果我们选取的初始值 $w_1$ 离方程的解 $w^*$ 很远，以至于 $\left| w_1 - w^* \right| > b$，那么 (5) 告诉我们 $w_\infty = w^*$ 是不可能的，所以在这种情况下 RM 算法无法找到 $w^*$。因此，为了确保选取任意初始值时 RM 算法都能收敛，条件 $\sum_{k=1}^{\infty} a_k = \infty$ 是必需的。
+
+2. 什么样的序列 $\{a_k\}_{k=1}^\infty$ 满足 $\sum_{k=1}^\infty a_k = \infty$ 且 $\sum_{k=1}^\infty a_k^2 < \infty$ 呢？
+
+一个最常见且满足条件的经典序列是
+$$
+a_k = \frac{1}{k}
+$$
+
+一方面，$\{a_k = 1/k\}$ 满足  
+$$
+\lim_{n \to \infty} \left( \sum_{k=1}^n \frac{1}{k} - \ln n \right) = \kappa,
+$$
+
+其中 $\kappa \approx 0.577$ 称为欧拉-马歇罗尼常数（Euler-Mascheroni constant）或欧拉常数（Euler’s constant）。上述表明 $\sum_{k=1}^n \frac{1}{k}$ 与 $\ln n$ 在 $n \to \infty$ 时的误差是一个很小的常数。由于当 $n \to \infty$ 时 $\ln n \to \infty$，因此
+$$
+\sum_{k=1}^{\infty} \frac{1}{k} = \infty.
+$$
+
+实际上，$\sum_{k=1}^{n} \frac{1}{k}$ 在数论中有一个专门的名字：调和数（harmonic number）。
+
+另一方面，$\{a_k = 1/k\}$ 满足
+$$
+\sum_{k=1}^{\infty} \frac{1}{k^2} = \frac{\pi^2}{6} < \infty.
+$$
+
+综上所述，序列 $\{a_k = 1/k\}$ 满足定理 1 中的条件 (b)。值得注意的是，对条件 (b) 稍加修改（例如 $a_k = 1/(k+1)$ 或 $a_k = 10/k$）仍然可以满足条件 (b)。
+
+值得一提的是，$a_k$ 在实际中常常会被选择为一个小的正数。此时，条件 $\sum_{k=1}^{\infty} a_k = \infty$ 仍然成立，但是条件 $\sum_{k=1}^{\infty} a_k^2 < \infty$ 不再成立。这样选择 $a_k$ 的原因是它能够很好地利用后面（$k$ 比较大时）得到的样本。否则，如果 $a_k$ 逐渐收敛到 0，那么当 $k$ 较大时，得到的数据对 $w_k$ 的影响已经微乎其微了。
+
+### **期望值估计与RM算法的关系**
+
+现在说明期望值估计是RM算法的特例。定义函数：
+$$
+g(w) \doteq w - \mathbb{E}[X]
+$$
+此时，求解期望值 $\mathbb{E}[X]$ 的问题可以转换为求解方程 $g(w) = 0$ 的问题。由于我们能获得 $X$ 的随机样本 $x$，对任意给定的 $w$ 值，我们能获得的带噪声的观测值为
+$$
+\begin{align*}
+\tilde{g}(w, \eta) &= w - x \\
+&= w - x + \mathbb{E}[X] - \mathbb{E}[X] \\
+&= (w - \mathbb{E}[X]) + (\mathbb{E}[X] - x) \\
+&= g(w) + \eta
+\end{align*}
+$$
+其中 $\eta \doteq \mathbb{E}[X] - x$。这样我们就把期望值估计的问题转换为一个可以用RM算法求解的问题。相应的RM算法是：
+
+$$
+w_{k+1} = w_k - \alpha_k \tilde{g}(w_k, \eta_k) = w_k - \alpha_k (w_k - x_k)
+$$
+
+这正是(3)中的算法。根据定理1（罗宾斯-门罗定理），如果 $\sum_{k=1}^{\infty} \alpha_k = \infty$ 且 $\sum_{k=1}^{\infty} \alpha_k^2 < \infty$，并且 $\{x_k\}$ 是独立同分布的，那么 $w_k$ 将几乎必然收敛到 $\mathbb{E}[X]$。
+
+## Dvoretzky 定理
+
+Dvoretzky定理提供了分析随机算法收敛性的**通用框架**，比 RM 定理更一般。
+
+**定理2**（Dvoretzky 定理）考虑如下的随机过程
+$$
+\Delta_{k+1} = (1 - \alpha_k)\Delta_k + \beta_k\eta_k 
+$$
+其中 $\{\alpha_k \}_{k=1}^{\infty},\{\beta_k \}_{k=1}^{\infty},\{\eta_k \}_{k=1}^{\infty}$ 是随机序列，且 $\alpha_k \ge 0, \beta_k \ge 0$ 。如果以下条件成立，那么 $\Delta_k$ 将几乎必然收敛到 0：
+
+(a) $\sum_{k=1}^{\infty}\alpha_k = \infty, \sum_{k=1}^{\infty}\alpha^2_k < \infty, \sum_{k=1}^{\infty}\beta_k < \infty$ 一致几乎必然成立
+
+(b) $\mathbb{E}[\eta_k \mid \mathcal{H}_k] = 0$ 并且 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] \le C$ 几乎必然成立
+
+其中 $\mathcal{H}_k = \{\Delta_k, \Delta_{k-1}, \dots,\eta_{k-1}, \dots, \alpha_{k-1}, \dots, \beta_{k-1}, \dots \}$ ，表示的是到第 $k$ 步为止的全部历史信息。
+
+### 期望值估计和 Dvoretzky 定理的关系
+
+设 $w^* = \mathbb{E}[X]$ 。期望值估计算法 $w_{k+1} = w_{k} + \alpha_k(x_k - w_k)$ 可以重写为
+$$
+w_{k+1} - w^* = w_k - w^* + \alpha_k(x_k - w^* + w^* - w_k)
+$$
+令 $\Delta \doteq w - w^*$ ，那么上式可以写成
+$$
+\begin{aligned}
+\Delta_{k+1} &= \Delta_k + \alpha_k(x_k - w^* - \Delta_k) \\
+&= (1-\alpha_k)\Delta_k + \alpha_k \underbrace{(x_k - w^*)}_{\eta_k}
+\end{aligned}
+$$
+由于 $\{x_k \}$ 是独立同分布的，我们有 $\mathbb{E}[x_k \mid \mathcal{H}_k] = \mathbb{E}[x_k] = w^*$ 。因此，$\mathbb{E}[\eta_k \mid \mathcal{H}_k] = \mathbb{E}[x_k - w^* \mid \mathcal{H}_k] = 0$ ，并且 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] = \mathbb{E}[x_k^2 \mid \mathcal{H}_k] - (w^*)^2 = \mathbb{E}[x_k^2] - (w^*)^2 $ 在 $x_k$ 的方差有限的情况下是有界的。根据 Dvoretzky 定理，可知 $\Delta_k$ 几乎必然收敛至 0，因此 $w_k$ 几乎必然收敛至 $w^* = \mathbb{E}[X]$ 。
+
+### 推广
+
+下面我们进一步推广 Dvoretzky 定理，从而得到一个能够处理多变量的更加一般化的定理。
+
+**定理3** 给定一个有限实数集合 $\mathcal{S}$ 。对 $s \in \mathcal{S}$ 有如下随机过程：
+$$
+\Delta_{k+1}(s) = (1 - \alpha_k(s))\Delta_k(s) + \beta_k(s)\eta_k(s)
+$$
+ 如果对于所有 $s \in \mathcal{S}$ 下面的条件都成立，那么 $\Delta_k(s)$ 几乎必然收敛到 0：
+
+(a) $\sum_k{\alpha_k(s)} = \infty, \sum_{k}\alpha_k^2(s) < \infty, \sum_{k}\beta_k^2(s) < \infty$ ，并且 $\mathbb{E}[\beta_k(s) \mid \mathcal{H}_k] \le \mathbb{E}[\alpha_k(s) \mid \mathcal{H}_k]$ 一致几乎必然成立
+
+(b) $\| \mathbb{E}[\eta_k(s) \mid \mathcal{H}_k] \|_{\infty} \le \gamma \|\Delta_k \|_{\infty}$ ，其中 $\gamma \in (0,1) $
+
+(c) $\text{var}[\eta_k(s) \mid \mathcal{H}_k] \le C(1 + \|\Delta_k(s) \|_{\infty})^2$ ，这里的 $C$ 是一个常数
+
+其中 $\mathcal{H}_k = \{\Delta_k, \Delta_{k-1}, \dots,\eta_{k-1}, \dots, \alpha_{k-1}, \dots, \beta_{k-1}, \dots \}$ 代表历史信息， $\|\cdot \|_{\infty}$ 代表最大范数。
+
+首先澄清定理中的一些符号。变量 $s$ 可以被视为一个索引。在强化学习中，它可以是状态的索引。最大范数 $\|\cdot\|_{\infty}$ 是定义在一个集合上的。例如，$\|E[\eta_k(s) \mid \mathcal{H}_k]\|_{\infty} = \max_{s \in \mathcal{S}} |E[\eta_k(s) \mid \mathcal{H}_k]|$，$\|\Delta_k(s)\|_{\infty} = \max_{s \in \mathcal{S}} |\Delta_k(s)|$。这与向量的 $L^\infty$ 范数类似但不完全相同。
+
+该定理比 Dvoretzky 定理更加一般化。首先，它通过使用最大范数 $\|\cdot\|_{\infty}$ 可以处理多个变量，即证明多个变量对应的随机过程都收敛。这对于处理涉及多个状态的强化学习问题很重要。其次，Dvoretzky 定理要求 $E[\eta_k(s) \mid \mathcal{H}_k] = 0$ 且 $\text{var}[\eta_k(s) \mid \mathcal{H}_k] \leq C$，而该定理仅要求期望和方差由误差 $\Delta_k$ 界定。
+
+值得注意的是，$\Delta(s)$ 的收敛性要求定理中的条件对每一个 $s \in \mathcal{S}$ 都是成立的。因此，在应用此定理来证明强化学习算法的收敛性时，我们需要证明该定理中的条件对每个状态（或状态-动作对）都是成立的。
+
+## 随机梯度下降
+
+随机梯度下降算法是一种特殊的 RM 算法，而前面介绍的期望值估计算法是一种特殊的随机梯度下降算法。
+
+考虑如下优化过程
+$$
+\min_{w}J(w) = \mathbb{E}[f(w, X)] \tag{6}
+$$
+其中 $w$ 是需要优化的参数， $X$ 是一个随机变量，这里的期望值是针对 $X$ 的。这里 $w$ 和 $X$ 可以是标量或者向量，而函数 $f(\cdot)$ 是一个标量。
+
+由于 $\mathbb{E}[f(w, X)]$ 的梯度是 $\nabla_w{\mathbb{E}[f(w, X)]} = \mathbb{E}[\nabla_wf(w,X)]$ ，相应的梯度下降算法是
+$$
+w_{k+1} = w_k - \alpha_k \nabla_wJ(w_k) = w_k - \alpha_k\mathbb{E}[\nabla_wf(w_k,X)] \tag{7}
+$$
+梯度下降算法在一些条件下（例如 $f$ 是凸函数）可以找到全局最优解 $w^*$ 。我们使用基于数据的方法获得期望值 $\mathbb{E}[\nabla_wf(w,X)]$ ，即利用独立同分布样本 $\{x_i \}_{i=1}^{n}$ 来计算
+$$
+\mathbb{E}[\nabla_wf(w,X)] \approx \frac{1}{n}\sum_{i=1}^{n}\nabla_wf(w_k, x_i)
+$$
+此时式(7) 变为
+$$
+w_{k+1} = w_k - \frac{\alpha_k}{n} \sum_{i=1}^{n}\nabla_wf(w_k, x_i) \tag{8}
+$$
+如果样本是逐个得到的，那么可以使用下面的算法
+$$
+w_{k+1} = w_k - \alpha_kf(w_k, x_k) \tag{9}
+$$
+其中 $x_k$ 是在时刻 $k$ 得到的样本。上式就是著名的随机梯度下降算法，它之所以被称为随机梯度下降，是因为它用一个基于单个随机样本得到的随机梯度 $\nabla_wf(w_k, x_k)$ 来替换梯度下降算法中的真实梯度 $\mathbb{E}[\nabla_wf(w_k, X)]$ 。
+
+当 $k \rightarrow \infty$ 时 $w_k \rightarrow w^*$ 的**直观解释**
+
+随机梯度可以重新写成
+$$
+\begin{aligned}
+\nabla_wf(w_k, x_k) &= \mathbb{E}[\nabla_wf(w_k, X)] + \left(\nabla_wf(w_k, x_k) - \mathbb{E}[\nabla_wf(w_k, X)]\right) \\
+&\doteq \mathbb{E}[\nabla_wf(w_k, X)] + \eta_k
+\end{aligned}
+$$
+上式表明随机梯度等于真实梯度加一个噪声项 $\eta_k$ 。将该式代入式(9) 可得
+$$
+w_{k+1} = w_k - \alpha_k \mathbb{E}[\nabla_wf(w_k,X)] - \alpha_k \eta_k
+$$
+因此，随机梯度下降算法与常规的梯度下降算法的差异仅仅是一个噪声项 $\alpha_k\eta_k$ 。由于 $\{x_k \}$ 是独立同分布的，我们有 $\mathbb{E}_{x_k}[\nabla_wf(w_k, x_k)] = \mathbb{E}_X[\nabla_wf(w_k, X)]$ 。因此，$\eta_k$ 的期望值等于0
+$$
+\mathbb{E}[\eta_k] = \mathbb{E} \bigg[ \nabla_wf(w_k,x_k) - \mathbb{E}\left[\nabla_wf(w_k, X)\right] \bigg] = \mathbb{E}_{x_k}[\nabla_wf(w_k, x_k)] - \mathbb{E}_X[\nabla_wf(w_k, X)] = 0
+$$
+在直观上，由于噪声的均值等于0，因此它应该不会对收敛性造成太大的危害。严格的证明在相关证明定理4部分。
+
+### 应用于期望值估计
+
+首先，将期望值估计问题描述为一个优化问题：
+$$
+\min_w J(w) = \mathbb{E}\bigg[\frac{1}{2}\|w - X \|^2 \bigg] \doteq \mathbb{E}[f(w,X)] \tag{10}
+$$
+其中 $f(w,X) \doteq \|w-X\|^2 / 2$ ，其梯度为 $\nabla_wf(w,X) = w-X$ 。通过求解 $\nabla_wJ(w) = 0$ 可以知道该优化问题的最优解是 $w^* = \mathbb{E}[X]$ 。因此，该优化问题等价于期望值估计问题。
+
+用于求解(10) 的随机梯度下降算法是
+$$
+w_{k+1} = w_k - \alpha_k \nabla_wf(w_k, x_k) = w_k - \alpha_k(w_k - x_k)
+$$
+其中 $x_k$ 是在时刻 $k$ 获得的样本。
+
+### 随机梯度下降的收敛模式
+
+一个有趣的模式是：当估计值 $w_k$ 远离最优解 $w^*$ 时，随机梯度下降的收敛与常规梯度下降算法类似；只有当 $w_k$ 接近 $w^*$ 时，随机梯度下降的收敛才会表现出更多的随机性。下面是对这一收敛模式的分析和示例。
+
+**分析**。定义随机梯度与真实梯度之间的相对误差：
+
+$$
+\delta_k = \frac{|\nabla_w f(w_k, x_k) - \mathbb{E}[\nabla_w f(w_k, X)]|}{|\mathbb{E}[\nabla_w f(w_k, X)]|}
+$$
+
+简单起见，考虑 $w$ 和 $\nabla_w f(w, x)$ 都是标量的情况。由于 $w^*$ 是最优解，因此有
+
+$$
+\mathbb{E}[\nabla_w f(w^*, X)] = 0
+$$
+
+此时，上式可以重新写为
+
+$$
+\begin{aligned}
+\delta_k &= \frac{|\nabla_w f(w_k, x_k) - \mathbb{E}[\nabla_w f(w_k, X)]|}{|\mathbb{E}[\nabla_w f(w_k, X)] - \mathbb{E}[\nabla_w f(w^*, X)]|} \\
+&= \frac{|\nabla_w f(w_k, x_k) - \mathbb{E}[\nabla_w f(w_k, X)]|}{|\mathbb{E}[\nabla_w^2 f(w_k', X)(w_k - w^*)]|} 
+\end{aligned} \tag{11}
+$$
+
+上式中第二个等号是根据中值定理得出的，其中 $w_k' \in [w_k, w^*]$。假设 $f$ 是严格凸的，即对任意 $w$ 和 $X$ 有 $\nabla_w^2 f \geq c > 0$。此时(11)的分母变为
+
+$$
+|\mathbb{E}[\nabla_w^2 f(w_k', X)(w_k - w^*)]| = |\mathbb{E}[\nabla_w^2 f(w_k', X)]||w_k - w^*| \geq c|w_k - w^*|.
+$$
+
+将上述不等式代入(11)中可得
+
+$$
+\delta_k \leq \frac{|\overbrace{\nabla_w f(w_k, x_k)}^{随机梯度} - \overbrace{\mathbb{E}[\nabla_w f(w_k, X)]}^{真实梯度}|}{\underbrace{c|w_k - w^*|}_{估计的绝对误差}}
+$$
+
+上式表明了梯度的相对误差 $\delta_k$ 与估计的绝对误差 $|w_k - w^*|$ 呈反比。当 $|w_k - w^*|$ 较大时，$\delta_k$ 较小，此时随机梯度和真实梯度差不多，因此随机梯度下降算法的表现类似于梯度下降算法，进而会迅速接近 $w^*$，这是我们希望看到的良好性质。当 $|w_k - w^*|$ 较小时，梯度的相对误差 $\delta_k$ 可能会很大，此时随机梯度下降算法的表现相比梯度下降会有更大的随机性，这是使用随机样本难以避免的问题，可以通过使用更多的数据和较小的学习率来缓解随机性问题。
+
+### 随机梯度下降的另一种描述
+
+考虑一组实数 $\{x_i \}_{i=1}^{n}$ ，其中 $x_i$ 并非任何随机变量的样本。这里要解决的优化问题是最小化平均值：
+$$
+\min_{w} J(w) = \frac{1}{n} \sum_{i=1}^{n}f(w, x_i) \tag{12}
+$$
+其中 $f(w, x_i)$ 是一个参数化的函数。解决这个问题的梯度下降算法是
+$$
+w_{k+1} = w_{k} - \alpha_k \nabla_w J(w_k) = w_k - \alpha_k \frac{1}{n} \sum_{i=1}^{n} \nabla_w f(w_k, x_i)
+$$
+如果集合 $ \{x_i \}_{i+1}^{n}$ 很大，并且每次我们只能获取一个元素，此时可以用下式来更新 $w_k$ 
+$$
+w_{k+1} = w_{k} - \alpha_k \nabla_w f(w_k, x_k) \tag{13}
+$$
+注意这里的 $x_k$ 是在时刻 $k$ 得到的值，并非集合 $\{x_i \}_{i=1}^{n}$ 中的第 $k$ 个元素。
+
+上述描述中没有涉及随机变量，但我们可以通过引入随机性将其纳入前文建立的统一框架。具体来说，设 $X$ 为定义在集合 $\{x_i \}_{i=1}^{n}$ 上的随机变量，并假设其概率分布是均匀的，即 $p(X = x_i) = 1/n$ 。此时，优化问题 (12) 可以重新表述为：
+$$
+\min_{w}J(w) = \frac{1}{n} \sum_{i=1}^{n} f(w, x_i) = \mathbb{E}[f(w, X)]
+$$
+上式中的第二个等号是严格成立的而不是近似。因此，最小化经验风险（12）等价于在均匀分布假设下最小化期望风险。在这一框架下，算法 (13) 中的 $x_k$ 应被理解为从均匀分布中独立抽取的样本。此时的更新规则：
+$$
+w_{k+1} = w_{k} - \alpha_k \nabla_w f(w_k, x_k)
+$$
+与前面的随机梯度下降算法 (9) 完全一致。这表明，对于大规模但固定的数据集，通过引入均匀采样策略，我们可以将确定性优化问题转化为随机优化问题，从而应用随机梯度下降算法。
+
+**视角对比与统一**
+
+前文基于总体期望的表述（式6-9）与此处的经验风险表述（式12-13）提供了理解随机梯度下降的两种互补视角：
+
+- **总体期望视角**将随机性视为问题固有的属性，目标是最小化期望风险 $\mathbb{E}[f(w, X)]$，其中 $X$ 来自某个未知分布。该视角适用于在线学习等数据流场景。
+- **经验风险视角**则针对固定的有限数据集，通过引入均匀采样的人为随机性，将确定性优化问题 $\frac{1}{n}\sum_{i=1}^n f(w, x_i)$ 重新解释为随机优化问题 $\mathbb{E}[f(w, X)]$，该视角更符合监督学习的典型设置。
+
+这两种视角最终导出了相同的算法公式 (9) 和 (13)，体现了随机梯度下降法的通用性。无论是处理内在的随机性问题，还是通过引入随机性来提高大规模确定性问题的计算效率，随机梯度下降都提供了一个统一的框架。至关重要的一点是，在实际应用中，为确保理论性质，必须从数据集中进行随机采样（shuffle），而不是简单地顺序遍历，顺序遍历可能会引入不必要的相关性，影响算法的收敛性能。
+
+### 小批量梯度下降
+
+随机梯度下降在每次迭代中仅使用一个样本。下面介绍**小批量梯度下降（mini-batch gradient descent, MBGD）**，它在每次迭代中会使用一小批样本。如果每次迭代使用所有样本，那么该算法被称为**批量梯度下降（batch gradient descent, BGD）**。
+
+具体来说，我们的目标是最小化目标函数 $J(w) = \mathbb{E}[f(w, X)]$。我们有一组来自 $X$ 的、独立同分布的随机样本 $\{x_i \}_{i=1}^{n}$。解决这个优化问题的 BGD、MBGD 和 SGD 算法更新规则分别如下：
+$$
+\begin{aligned}
+w_{k+1} &= w_k - \alpha_k \frac{1}{n}\sum_{i=1}^{n}\nabla_wf(w_k, x_i), \quad (BGD) \\
+w_{k+1} &= w_k - \alpha_k \frac{1}{m}\sum_{j \in \mathcal{I}_k}\nabla_wf(w_k, x_j), \quad (MBGD) \\
+w_{k+1} &= w_k - \alpha_k \nabla_wf(w_k, x_k), \quad (SGD)
+\end{aligned}
+$$
+**BGD**：在每一次迭代中都使用全部 $n$ 个样本计算梯度。其梯度估计 $\frac{1}{n}\sum_{i=1}^{n}\nabla_w f(w_k, x_i)$ 是真实梯度 $\mathbb{E}[\nabla_w f(w_k, X)]$ 的一个无偏且方差最小的估计量，因此更新方向最稳定，但每次迭代的计算开销最大。
+
+**MBGD**：在每次迭代中随机抽取一个大小为 $m$ 的小批量（mini-batch）样本，其索引集合记作 $\mathcal{I}_k$ ($|\mathcal{I}_k| = m$)。梯度估计 $\frac{1}{m}\sum_{j \in \mathcal{I}_k}\nabla_wf(w_k, x_j)$ 同样是真实梯度的无偏估计。它在 SGD 的效率和 BGD 的稳定性之间取得了平衡，是现代深度学习中最常用的方法。
+
+**SGD**：可以看作是 MBGD 在 $m=1$ 时的特例。它在每次迭代中仅随机使用一个样本 $x_k$ 来计算梯度。其梯度估计虽然无偏，但方差很大，导致更新路径震荡剧烈，但计算速度最快。
+
+当小批量大小 $m = n$ 时，MBGD 与 BGD 在形式上看似相同，但存在一个关键区别：
+
+- BGD 在每次迭代中确定性地使用整个固定数据集 ${x_i}_{i=1}^n$ 中的**所有样本**，且每个样本只使用一次。
+- 而 MBGD 即使在 $m = n$ 时，其小批量 $\mathcal{I}_k$ 在理论上也是从数据分布中随机抽取 $n$ 个样本。在实践中，这通常通过对原始数据集 $\{x_i\}_{i=1}^n$ 进行**随机重采样（允许重复）** 或**打乱顺序后顺序读取**来实现。
+
+### 随机梯度下降的收敛性
+
+**定理4** （随机梯度下降的收敛性）对于(9) 中的随机梯度下降算法，如果下列条件都成立，那么 $w_k$ 几乎必然收敛到 $\nabla_w\mathbb{E}[f(w,X)] = 0$ 的解：
+
+(a) $0 < c_1 \le \nabla_w^2f(w,X) \le c_2$ 对任意 $X$ 都成立；
+
+(b) $\sum_{k=1}^{\infty} a_k =\infty, \sum_{k=1}^{\infty}a_k^2 < \infty$ ；
+
+(c)  $\{x_k \}_{k=1}^{\infty}$ 是独立同分布的。
+
+**条件理解**
+
+条件(a) 要求 $f$ 是凸的，并且其二阶导数是有上下界的。这里 $w$ 和 $\nabla_w^2f(w,X)$ 都是标量。当然，这个条件也可以推广到向量情况：当 $w$ 是一个向量时， $\nabla_w^2f(w,X)$ 是海森（Hessian）矩阵。条件(b) 与 RM 算法一致，实践中 $a_k$ 常被选择为一个很小的正数，此时 $\sum_{k=1}^{\infty}a_k^2 < \infty$ 不再成立。
+
+## 相关证明
+
+### 定理2
+
+**定理2**（Dvoretzky 定理）考虑如下的随机过程
+$$
+\Delta_{k+1} = (1 - \alpha_k)\Delta_k + \beta_k\eta_k
+$$
+其中 $\{\alpha_k \}_{k=1}^{\infty},\{\beta_k \}_{k=1}^{\infty},\{\eta_k \}_{k=1}^{\infty}$ 是随机序列，且 $\alpha_k \ge 0, \beta_k \ge 0$ 。如果以下条件成立，那么 $\Delta_k$ 将几乎必然收敛到 0：
+
+(a) $\sum_{k=1}^{\infty}\alpha_k = \infty, \sum_{k=1}^{\infty}\alpha^2_k < \infty, \sum_{k=1}^{\infty}\beta_k < \infty$ 一致几乎必然成立
+
+(b) $\mathbb{E}[\eta_k \mid \mathcal{H}_k] = 0$ 并且 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] \le C$ 几乎必然成立
+
+其中 $\mathcal{H}_k = \{\Delta_k, \Delta_{k-1}, \dots,\eta_{k-1}, \dots, \alpha_{k-1}, \dots, \beta_{k-1}, \dots \}$ ，表示的是到第 $k$ 步为止的全部历史信息。
+
+**证明**
+
+Dvoretzky 定理的证明有多种方法，其原始证明在1956年给出。下面给出一种基于准鞅（quasi-martingale）的证明。利用准鞅的收敛性性质，Dvoretzky 定理的证明会更加容易。
+
+ 设 $h_k = \Delta_k^2$。那么，
+
+$$
+\begin{aligned}
+h_{k+1} - h_k &= \Delta_{k+1}^2 - \Delta_k^2 \\
+&= (\Delta_{k+1} - \Delta_k)(\Delta_{k+1} + \Delta_k) \\
+&= (-\alpha_k \Delta_k + \beta_k \eta_k)[(2 - \alpha_k) \Delta_k + \beta_k \eta_k] \\
+&= -\alpha_k (2 - \alpha_k) \Delta_k^2 + \beta_k^2 \eta_k^2 + 2(1 - \alpha_k) \beta_k \eta_k \Delta_k.
+\end{aligned}
+$$
+
+对上述两边取期望可得
+
+$$
+\begin{aligned}
+\mathbb{E}[h_{k+1} - h_k \mid \mathcal{H}_k] &= \mathbb{E}[-\alpha_k (2 - \alpha_k) \Delta_k^2 \mid \mathcal{H}_k] + \mathbb{E}[\beta_k^2 \eta_k^2 \mid \mathcal{H}_k] \\
+&\quad + \mathbb{E}[2(1 - \alpha_k) \beta_k \eta_k \Delta_k \mid \mathcal{H}_k].
+\end{aligned} \tag{1}
+$$
+
+首先，由于 $\Delta_k$ 被包含在 $\mathcal{H}_k$ 中，因此可以从条件期望中提取出来。
+
+其次，假设 $\alpha_k, \beta_k$ 可由 $\mathcal{H}_k$ 确定，此假设在 $\{\alpha_k\}$ 和 $\{\beta_k\}$ 是确定性序列或者是 $\Delta_k$ 的函数时是成立的。此时，它们也可以从条件期望中提取出来。即
+$$
+\mathbb{E}[\alpha_k \mid \mathcal{H}_k] = \alpha_k, \mathbb{E}[\beta_k \mid \mathcal{H}_k] = \beta_k
+$$
+这样(1)就变成了
+$$
+\begin{aligned}
+\mathbb{E}[h_{k+1} - h_k \mid \mathcal{H}_k] &= -\alpha_k (2 - \alpha_k) \Delta_k^2 + \beta_k^2 \mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] \\
+&\quad + 2(1 - \alpha_k) \beta_k \Delta_k \mathbb{E}[\eta_k \mid \mathcal{H}_k].
+\end{aligned} \tag{2}
+$$
+
+对于第一项，因为 $\sum_{k=1}^{\infty} \alpha_k^2 < \infty$ 可以推出 $\alpha_k \to 0$ 是几乎必然的，所以存在一个有限的 $n$ 使得几乎必然对所有 $k \geq n$ 有 $\alpha_k \leq 1$。不失一般性，我们只考虑 $k \geq n$ 即 $\alpha_k \leq 1$ 的情况。此时，$-\alpha_k (2 - \alpha_k) \Delta_k^2 \leq 0$。对于第二项，根据定理中的条件，我们有 $\beta_k^2 \mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] \leq \beta_k^2 C$。第三项等于 0，这可以由定理中的条件 $\mathbb{E}[\eta_k \mid \mathcal{H}_k] = 0$ 得到。因此，(2)变为
+
+$$
+\begin{aligned}
+\mathbb{E}[h_{k+1} - h_k \mid \mathcal{H}_k] &= -\alpha_k (2 - \alpha_k) \Delta_k^2 + \beta_k^2 \mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] \\
+&\leq \beta_k^2 C,
+\end{aligned} \tag{3}
+$$
+
+即
+
+$$
+\sum_{k=1}^{\infty} \mathbb{E}[h_{k+1} - h_k \mid \mathcal{H}_k] \leq \sum_{k=1}^{\infty} \beta_k^2 C < \infty.
+$$
+
+上述中的第二个小于号是因为 $\sum_{k=1}^{\infty} \beta_k^2 < \infty$。基于准鞅收敛定理，我们得出 $h_k$ 是几乎必然收敛的。
+
+下面确定 $\Delta_k$ 会收敛到什么值。根据(3)可得
+
+$$
+\sum_{k=1}^{\infty} \alpha_k (2 - \alpha_k) \Delta_k^2 = \sum_{k=1}^{\infty} \beta_k^2 \mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] - \sum_{k=1}^{\infty} \mathbb{E}[h_{k+1} - h_k \mid \mathcal{H}_k].
+$$
+
+根据定理中的条件，上式右侧第一项是有界的，第二项也是有界的，这是因为 $h_k$ 是收敛的，从而 $h_{k+1} - h_k$ 是可求和的。因此，等式左边的 $\sum_{k=1}^{\infty} \alpha_k (2 - \alpha_k) \Delta_k^2$ 也是有界的。由于我们考虑的是 $\alpha_k \leq 1$ 的情况，可得
+
+$$
+\infty > \sum_{k=1}^{\infty} \alpha_k (2 - \alpha_k) \Delta_k^2 \geq \sum_{k=1}^{\infty} \alpha_k \Delta_k^2 \geq 0.
+$$
+
+因此 $\sum_{k=1}^{\infty} \alpha_k \Delta_k^2$ 是有界的。由于 $\sum_{k=1}^{\infty} \alpha_k = \infty$，可得 $\Delta_k \to 0$ 是几乎必然的。
+
+### 定理1
+
+**定理1**（罗宾斯-门罗定理） 在 $w_{k+1} = w_k - a_k \tilde{g}(w_k, \eta_k)$ 中的 RM 算法中，如果下面三个条件全部成立：
+
+(a) 存在两个常数 $c_1,c_2 \gt 0$ ，使得 $0 < c_1 \le \nabla_w g(w) \le c_2$ 对于所有的 $w$ 成立
+
+(b) $\sum_{k=1}^{\infty} a_k = \infty$ 且 $\sum_{k=1}^{\infty} a_k^2 < \infty$ 
+
+(c) $\mathbb{E}[\eta_k \mid \mathcal{H}_k] = 0 $ 且 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] < \infty $ ，其中 $\mathcal{H} = \{w_k,w_{k-1},\dots  \}$
+
+ 那么 $w_k$ 几乎必然收敛到 $g(w^*) = 0$ 的根 $w^*$ 。
+
+**证明**
+
+RM算法旨在求解 $g(w) = 0$。假设其真实解是 $w^*$，即 $g(w^*) = 0$。RM算法的表达式为
+
+$$
+\begin{aligned}
+w_{k+1} &= w_k - a_k g(w_k, \eta_k) \\
+&= w_k - a_k [g(w_k) + \eta_k].
+\end{aligned}
+$$
+
+在上述两边同减去 $w^*$ 可得
+
+$$
+w_{k+1} - w^* = w_k - w^* - a_k [g(w_k) - g(w^*) + \eta_k].
+$$
+
+根据中值定理可得 $g(w_k) - g(w^*) = \nabla_w g(w_k') (w_k - w^*)$，其中 $w_k' \in [w_k, w^*]$。如果进一步设 $\Delta_k = w_k - w^*$，则上述方程变为
+
+$$
+\begin{aligned}
+\Delta_{k+1} &= \Delta_k - a_k [\nabla_w g(w_k') (w_k - w^*) + \eta_k] \\
+&= \Delta_k - a_k \nabla_w g(w_k') \Delta_k + a_k (-\eta_k) \\
+&= [1 - a_k \nabla_w g(w_k')] \Delta_k + a_k (-\eta_k).
+\end{aligned}
+$$
+
+首先，RM定理中的条件 $c_1 \leq \nabla_w g(w) \leq c_2$ 表明 $\nabla_w g(w)$ 是有界的。此外，由定理中的条件 $\sum_{k=1}^\infty a_k = \infty$ 和 $\sum_{k=1}^\infty a_k^2 < \infty$，可得 $\sum_{k=1}^\infty \alpha_k = \infty$ 和 $\sum_{k=1}^\infty \alpha_k^2 < \infty$。因此，Dvoretzky 定理中的条件都是满足的，进而可知 $\Delta_k$ 几乎必然收敛到0。
+
+### 定理4
+
+**定理4** （随机梯度下降的收敛性）对于(9) 中的随机梯度下降算法，如果下列条件都成立，那么 $w_k$ 几乎必然收敛到 $\nabla_w\mathbb{E}[f(w,X)] = 0$ 的解：
+
+(a) $0 < c_1 \le \nabla_w^2f(w,X) \le c_2$ 对任意 $X$ 都成立；
+
+(b) $\sum_{k=1}^{\infty} a_k =\infty, \sum_{k=1}^{\infty}a_k^2 < \infty$ ；
+
+(c)  $\{x_k \}_{k=1}^{\infty}$ 是独立同分布的。
+
+**证明**
+
+下面首先证明随机梯度下降是一种特殊的 RM 算法，之后其收敛性可以直接从 RM 定理得到。
+
+SGD 要解决的问题是最小化 $J(w) = \mathbb{E}[f(w,X)]$。这个问题可以等价为求解方程 $\nabla_w J(w) = \mathbb{E}[\nabla_w f(w,X)] = 0$。令
+$$
+g(w) \doteq \nabla_w J(w) = \mathbb{E}[\nabla_w f(w,X)].
+$$
+
+下面证明求解 $g(w) = 0$ 的 RM 算法就是 SGD 算法。具体来说，我们能够得到的观测量是 $\hat{g} = \nabla_w f(w,x)$，其中 $x$ 是 $X$ 的样本。将 $\hat{g}$ 重写为
+$$
+\begin{aligned}
+\hat{g}(w, \eta) &= \nabla_w f(w,x) \\
+&= \mathbb{E}[\nabla_w f(w,X)] + \underbrace{\nabla_w f(w,x) - \mathbb{E}[\nabla_w f(w,X)]}_{\eta}.
+\end{aligned}
+$$
+
+用于解决 $g(w) = 0$ 的 RM 算法为
+$$
+w_{k+1} = w_k - a_k \hat{g}(w_k, \eta_k) = w_k - a_k \nabla_w f(w_k, x_k).
+$$
+
+上式与 (9) 中的 SGD 算法一模一样。因此，SGD 算法是一种特殊的 RM 算法。
+
+下面说明 RM 定理（定理 1）中的三个条件是成立的。
+
+因为 $\nabla_w g(w) = \nabla_w \mathbb{E}[\nabla_w f(w,X)] = \mathbb{E}[\nabla_w^2 f(w,X)]$，所以 $c_1 \leq \nabla_w^2 f(w,X) \leq c_2$ 可以推出 $c_1 \leq \nabla_w g(w) \leq c_2$。因此，RM 定理中的第一个条件成立。
+
+- RM 定理中的第二个条件与此定理中的第二个条件相同。
+- RM 定理中的第三个条件要求 $\mathbb{E}[\eta_k \mid \mathcal{H}_k] = 0$ 和 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] < \infty$。由于 $\{x_k\}$ 是独立同分布的，我们有 $\mathbb{E}_{x_k} [\nabla_w f(w,x_k)] = \mathbb{E}[\nabla_w f(w,X)]$ 对所有 $k$ 都成立。因此，
+$$
+\mathbb{E}[\eta_k \mid \mathcal{H}_k] = \mathbb{E}[\nabla_w f(w_k,x_k) - \mathbb{E}[\nabla_w f(w_k,X)] \mid \mathcal{H}_k].
+$$
+
+由于从 $\mathcal{H}_k = \{w_k, w_{k-1}, \ldots\}$ 可知 $x_k$ 与 $\mathcal{H}_k$ 无关，上式右侧的第一项变为 $\mathbb{E}[\nabla_w f(w_k,x_k) \mid \mathcal{H}_k] = \mathbb{E}_{x_k} [\nabla_w f(w_k,x_k)]$。上式右侧第二项可以写成 $\mathbb{E}[\mathbb{E}[\nabla_w f(w_k,X)] \mid \mathcal{H}_k] = \mathbb{E}[\nabla_w f(w_k,X)]$，这是因为 $\mathbb{E}[\nabla_w f(w_k,X)]$ 是 $w_k$ 的函数。因此，
+$$
+\mathbb{E}[\eta_k \mid \mathcal{H}_k] = \mathbb{E}_{x_k} [\nabla_w f(w_k,x_k)] - \mathbb{E}[\nabla_w f(w_k,X)] = 0.
+$$
+
+类似地可以证明，如果 $|\nabla_w f(w,x)| < \infty$ 对所有 $w$ 和 $x$ 都成立，则 $\mathbb{E}[\eta_k^2 \mid \mathcal{H}_k] < \infty$。
+
+由于 RM 定理中的三个条件成立，因此 SGD 算法的收敛性得到证明。
+
+## References
+
+[强化学习的数学原理 Github 官网](https://github.com/MathFoundationRL/Book-Mathematical-Foundation-of-Reinforcement-Learning)
